@@ -1,0 +1,26 @@
+{
+    "name": "embroidepy/pyembroidery-php",
+    "description": "Native PHP 8.5+ port of pyembroidery - reading and writing embroidery formats",
+    "type": "library",
+    "license": "MIT",
+    "require": {
+        "php": ">=8.5"
+    },
+    "suggest": {
+        "ext-zlib": "Required for PNG writing",
+        "ext-mbstring": "Used for UTF-16 string handling in PES files"
+    },
+    "autoload": {
+        "psr-4": {
+            "PyEmbroidery\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "PyEmbroidery\\Tests\\": "tests/"
+        }
+    },
+    "scripts": {
+        "test": "php tests/run.php"
+    }
+}

@@ -1,0 +1,21 @@
+* text=auto eol=lf
+*.php text eol=lf
+*.py text eol=lf
+*.md text eol=lf
+*.json text eol=lf
+# Binary embroidery / image fixtures must never be line-ending translated
+fixtures/** binary
+*.dst binary
+*.pes binary
+*.pec binary
+*.jef binary
+*.exp binary
+*.vp3 binary
+*.xxx binary
+*.u01 binary
+*.tbf binary
+*.pmv binary
+*.hus binary
+*.sew binary
+*.shv binary
+*.png binary
