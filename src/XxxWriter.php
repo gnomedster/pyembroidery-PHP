@@ -34,7 +34,7 @@ final class XxxWriter
         $height = (int) ($extends[3] - $extends[1]);
         WriteHelper::writeInt16le($f, $width);
         WriteHelper::writeInt16le($f, $height);
-        $last = $stitches[count($stitches) - 1];
+        $last = $stitches[count($stitches) - 1] ?? new EmbStitch(0, 0, EmbConstant::END);
         WriteHelper::writeInt16le($f, (int) $last->x);
         WriteHelper::writeInt16le($f, (int) (-$last->y));
         WriteHelper::writeInt16le($f, (int) (-$extends[0]));
@@ -68,7 +68,7 @@ final class XxxWriter
         WriteHelper::writeInt32le($f, count($pattern->threadlist));
         WriteHelper::writeInt16le($f, 0x0000);
 
-        $last = $stitches[count($stitches) - 1];
+        $last = $stitches[count($stitches) - 1] ?? new EmbStitch(0, 0, EmbConstant::END);
         WriteHelper::writeInt16le($f, (int) $last->x); // correct
         WriteHelper::writeInt16le($f, (int) (-$last->y)); // correct
         for ($i = 0; $i < 0x85; $i++) {

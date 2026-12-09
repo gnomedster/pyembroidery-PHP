@@ -15,12 +15,14 @@ final class StxReader
      */
     public static function read($f, EmbPattern $out, ?array $settings = null): void
     {
+        $base = ftell($f);
+        $base = $base === false ? 0 : $base;
         // File starts with STX
         fseek($f, 0x0C, SEEK_CUR);
         $colorStartPosition = ReadHelper::readInt32le($f);
         $dunnoBlockStartPosition = ReadHelper::readInt32le($f);
         $stitchStartPosition = ReadHelper::readInt32le($f) ?? 0;
-        fseek($f, $stitchStartPosition, SEEK_SET);
+        fseek($f, $base + $stitchStartPosition, SEEK_SET);
         ExpReader::readExpStitches($f, $out);
     }
 }

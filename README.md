@@ -111,7 +111,7 @@ This port is tested against the Python implementation, not just against
 itself:
 
 ```bash
-php tests/run.php    # 318 assertions: core, encoder, every writable format round-trip, upstream-bug regression tests
+php tests/run.php    # 390 assertions: core, encoder, every writable format round-trip, upstream-bug regression tests
 ```
 
 Oracle tooling in `tools/` (requires a Python checkout of upstream):
@@ -198,6 +198,39 @@ Upstream bugs are **fixed**, not replicated. Regression tests live in
   of crashing; XXX reader stops on uncaught controls instead of
   desyncing; TBF CT0 writes double-digit needles as decimal (10-15 no
   longer collapse to needle 1).
+
+A second audit pass (independent bug hunt with reproduced probes) added:
+
+- **Corrupt-count safety**: JEF/HUS readers stop at EOF in the colour
+  table instead of looping on a crafted count (was: minutes of CPU and
+  gigabytes of RAM for a 150-byte file); JEF `date` setting validated
+  to exactly 14 chars so the writer cannot produce unreadable files.
+- **Settings coercion**: encoder settings accept booleans/numerics as
+  Python does (`tie_on: true` no longer raises `TypeError`); invalid
+  hex colours and unsupported PES versions fail cleanly (no warnings,
+  no silent 0-byte files).
+- **ArrayAccess**: `$pattern[] = …` appends, negative indexes address
+  from the end, sparse assignment throws (was: PHP 8.5 deprecation +
+  silent overwrite).
+- **Non-ASCII text**: VP3/PES/PEC/INF length prefixes are byte counts
+  and fixed label fields truncate by bytes — multibyte names and thread
+  descriptions no longer corrupt files (ASCII output unchanged).
+- **Embedded streams**: readers/writers honour non-zero stream offsets
+  (DST 512-byte header block, JEF/HUS/PES and other absolute-seek
+  readers are base-relative; PES disambiguates its PEC-block pointer
+  by peeking for `LA:`).
+- **Empty patterns**: JEF writer no longer crashes stitch-less
+  patterns; PEC reader handles the `0xFF` no-colours sentinel (was:
+  256 phantom threads).
+- **Direct-writer safety**: PEC emits its `FF 00` terminator when END
+  is missing; DST/EXP/PEC no longer advance the tracked needle
+  position for displacement-less TRIM/colour-change records; DST
+  drops SLOW/FAST instead of emitting phantom zero stitches and caps
+  its header (long names/extended lines) inside 512 bytes.
+- **Reuse safety**: `EmbEncoder` and `EmbCompress` reset run state per
+  call; GenericWriter always flushes block/colour/document end
+  templates; its `format_map` now handles Python zero-pad/sign/
+  precision/centring spec semantics.
 
 Known remaining limitation: the PC-family readers (PCD/PCM/PCQ/PCS) are
 inherited from upstream's own unverified copies (the upstream maintainer

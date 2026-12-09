@@ -17,7 +17,9 @@ final class MaxReader
      */
     public static function read($f, EmbPattern $out, ?array $settings = null): void
     {
-        fseek($f, 0xD5, SEEK_SET);
+        $base = ftell($f);
+        $base = $base === false ? 0 : $base;
+        fseek($f, $base + 0xD5, SEEK_SET);
         $stitchCount = ReadHelper::readInt32le($f) ?? 0;
         for ($i = 0; $i < $stitchCount; $i++) {
             $x = ReadHelper::readInt24le($f) ?? 0;

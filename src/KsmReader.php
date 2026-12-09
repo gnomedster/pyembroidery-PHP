@@ -85,7 +85,9 @@ final class KsmReader
      */
     public static function read($f, EmbPattern $out, ?array $settings = null): void
     {
-        fseek($f, 0x200, SEEK_SET);
+        $base = ftell($f);
+        $base = $base === false ? 0 : $base;
+        fseek($f, $base + 0x200, SEEK_SET);
         self::readKsmStitches($f, $out);
     }
 }

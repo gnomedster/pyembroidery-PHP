@@ -36,7 +36,9 @@ final class PcmReader
             ["color" => 0xFFFFFF, "description" => "PCM Color 16"],
         ];
 
-        fseek($f, 2, SEEK_SET);
+        $base = ftell($f);
+        $base = $base === false ? 0 : $base;
+        fseek($f, $base + 2, SEEK_SET);
 
         $colors = ReadHelper::readInt16be($f);
         if ($colors === null) {

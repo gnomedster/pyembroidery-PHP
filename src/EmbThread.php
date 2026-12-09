@@ -183,9 +183,11 @@ class EmbThread
         $h = ltrim($hexString, "#");
         $size = strlen($h);
         if ($size === 6 || $size === 8) {
-            return (int) hexdec(substr($h, 0, 6));
+            $digits = substr($h, 0, 6);
+            return ctype_xdigit($digits) ? (int) hexdec($digits) : null;
         } elseif ($size === 4 || $size === 3) {
-            return (int) hexdec($h[0] . $h[0] . $h[1] . $h[1] . $h[2] . $h[2]);
+            $digits = $h[0] . $h[0] . $h[1] . $h[1] . $h[2] . $h[2];
+            return ctype_xdigit($digits) ? (int) hexdec($digits) : null;
         }
         return null;
     }
@@ -341,14 +343,15 @@ class EmbThread
                 $this->brand = $thread["manufacturer"];
             }
             if (array_key_exists("color", $thread) || array_key_exists("rgb", $thread)) {
-                $color = $thread["color"] ?? $thread["rgb"];
+                $color = array_key_exists("color", $thread) ? $thread["color"] : $thread["rgb"];
                 if (is_int($color)) {
                     $this->color = $color;
-                } elseif (is_array($color)) {
+                } elseif (is_array($color) && isset($color[0], $color[1], $color[2])) {
                     $this->color = (($color[0] & 0xFF) << 16) | (($color[1] & 0xFF) << 8) | ($color[2] & 0xFF);
                 } elseif (is_string($color)) {
                     $this->color = self::parseStringColor($color);
                 }
+                // null/other colour values are ignored (keep current colour)
             }
             if (array_key_exists("hex", $thread)) {
                 $this->setHexColor((string) $thread["hex"]);

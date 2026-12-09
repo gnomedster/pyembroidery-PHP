@@ -57,7 +57,9 @@ final class ZxyReader
      */
     public static function read($f, EmbPattern $out, ?array $settings = null): void
     {
-        fseek($f, 0x01, SEEK_SET);
+        $base = ftell($f);
+        $base = $base === false ? 0 : $base;
+        fseek($f, $base + 0x01, SEEK_SET);
         $stitchStartDistance = ReadHelper::readInt16be($f) ?? 0;
         fseek($f, $stitchStartDistance, SEEK_CUR);
         self::readZxyStitches($f, $out);

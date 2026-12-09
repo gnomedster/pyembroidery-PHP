@@ -10,6 +10,7 @@ namespace PyEmbroidery;
 final class DstWriter
 {
     public const int SEQUIN_CONTINGENCY = EmbConstant::CONTINGENCY_SEQUIN_UTILIZE;
+    public const bool WRITES_SPEEDS = false;
     public const bool FULL_JUMP = false;
     public const bool ROUND = true;
     public const int MAX_JUMP_DISTANCE = 121;
@@ -151,9 +152,18 @@ final class DstWriter
         }
         $bounds = $pattern->bounds();
 
-        $name = $pattern->getMetadata("name", "Untitled");
+        // Header is a fixed 512-byte block starting at the current
+        // stream position (which may be non-zero for embedded files).
+        $headerStart = ftell($f);
+        $headerStart = $headerStart === false ? 0 : $headerStart;
+        $headerEnd = $headerStart + self::DSTHEADERSIZE;
 
-        WriteHelper::writeStringUtf8($f, sprintf("LA:%-16s\r", PyStr::format($name)));
+        $name = $pattern->getMetadata("name", "Untitled");
+        // LA label field is 16 bytes; truncating prevents the header
+        // from overflowing its 512-byte block and corrupting the file.
+        $nameStr = WriteHelper::truncateUtf8Bytes(PyStr::format($name), 16);
+
+        WriteHelper::writeStringUtf8($f, sprintf("LA:%-16s\r", $nameStr));
         WriteHelper::writeStringUtf8($f, sprintf("ST:%7d\r", $pattern->countStitches()));
         WriteHelper::writeStringUtf8($f, sprintf("CO:%3d\r", $pattern->countColorChanges()));
 
@@ -182,32 +192,42 @@ final class DstWriter
         WriteHelper::writeStringUtf8($f, sprintf("MY:+%5d\r", 0));
         WriteHelper::writeStringUtf8($f, sprintf("PD:%6s\r", "******"));
         if ($extendedHeader) {
+            // Extended lines share the fixed 512-byte header block
+            // (last byte reserved for \x1a); skip lines that don't fit.
+            $writeExtendedLine = function (string $line) use ($f, $headerEnd): bool {
+                $tell = ftell($f);
+                if ($tell !== false && $tell + strlen($line) > $headerEnd - 1) {
+                    return false;
+                }
+                WriteHelper::writeStringUtf8($f, $line);
+                return true;
+            };
             $author = $pattern->getMetadata("author");
             if ($author !== null) {
-                WriteHelper::writeStringUtf8($f, sprintf("AU:%s\r", PyStr::format($author)));
+                $writeExtendedLine(sprintf("AU:%s\r", PyStr::format($author)));
             }
             $metaCopyright = $pattern->getMetadata("copyright");
             if ($metaCopyright !== null) {
-                WriteHelper::writeStringUtf8($f, sprintf("CP:%s\r", PyStr::format($metaCopyright)));
+                $writeExtendedLine(sprintf("CP:%s\r", PyStr::format($metaCopyright)));
             }
             if (count($pattern->threadlist) > 0) {
                 foreach ($pattern->threadlist as $thread) {
-                    WriteHelper::writeStringUtf8(
-                        $f,
-                        sprintf(
-                            "TC:%s,%s,%s\r",
-                            $thread->hexColor(),
-                            PyStr::format($thread->description),
-                            PyStr::format($thread->catalogNumber)
-                        )
+                    $line = sprintf(
+                        "TC:%s,%s,%s\r",
+                        $thread->hexColor(),
+                        PyStr::format($thread->description),
+                        PyStr::format($thread->catalogNumber)
                     );
+                    if (!$writeExtendedLine($line)) {
+                        break;
+                    }
                 }
             }
         }
         fwrite($f, "\x1a");
         $tell = ftell($f);
         if ($tell !== false) {
-            for ($i = $tell; $i < self::DSTHEADERSIZE; $i++) {
+            for ($i = $tell; $i < $headerEnd; $i++) {
                 fwrite($f, "\x20"); // space
             }
         }
@@ -222,8 +242,19 @@ final class DstWriter
             $dx = (int) round($x - $xx, 0, PHP_ROUND_HALF_EVEN);
             $dy = (int) round($y - $yy, 0, PHP_ROUND_HALF_EVEN);
 
-            $xx += $dx;
-            $yy += $dy;
+            // Only displacement-carrying records advance the tracked
+            // needle position. TRIM/COLOR_CHANGE/STOP/SEQUIN_MODE/END
+            // records carry no delta in DST; advancing for them (as
+            // upstream does) shifts every following stitch when a
+            // hand-built pattern moves before such a command. Unknown
+            // commands (SLOW/FAST) are skipped, not zero-encoded.
+            $displacing = $data === EmbConstant::STITCH
+                || $data === EmbConstant::JUMP
+                || $data === EmbConstant::SEQUIN_EJECT;
+            if ($displacing) {
+                $xx += $dx;
+                $yy += $dy;
+            }
             if ($data === EmbConstant::TRIM) {
                 $delta = -4;
                 fwrite($f, self::encodeRecord(-$delta / 2, -$delta / 2, EmbConstant::JUMP));
@@ -232,9 +263,17 @@ final class DstWriter
                     $delta = -$delta;
                 }
                 fwrite($f, self::encodeRecord($delta / 2, $delta / 2, EmbConstant::JUMP));
-            } else {
+            } elseif ($displacing) {
                 fwrite($f, self::encodeRecord($dx, $dy, $data));
+            } elseif (
+                $data === EmbConstant::COLOR_CHANGE
+                || $data === EmbConstant::STOP
+                || $data === EmbConstant::SEQUIN_MODE
+                || $data === EmbConstant::END
+            ) {
+                fwrite($f, self::encodeRecord(0, 0, $data));
             }
+            // else: SLOW/FAST/unknown - no record
         }
     }
 }

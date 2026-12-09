@@ -265,11 +265,50 @@ class GenericWriter
         $isNumber = is_int($value) || is_float($value);
 
         if ($type === "") {
-            $formatted = $isNumber ? PyStr::format($value) : PyStr::format($value);
-            if ($precision !== '' && is_string($value)) {
+            $widthInt = $width === '' ? 0 : (int) $width;
+            if ($isNumber) {
+                // Python typeless numbers: int behaves like 'd', float
+                // like repr(shortest) unless a precision is given, in
+                // which case it is significant digits ('g'-style).
+                if ($precision !== '') {
+                    $core = is_int($value)
+                        ? ($value === 0 ? '0' : sprintf("%.{$precision}d", $value))
+                        : sprintf("%.{$precision}g", (float) $value);
+                } else {
+                    $core = PyStr::format($value);
+                }
+                $signPrefix = '';
+                if (!str_starts_with($core, '-')) {
+                    if ($sign === '+') {
+                        $signPrefix = '+';
+                    } elseif ($sign === ' ') {
+                        $signPrefix = ' ';
+                    }
+                }
+                $signed = $signPrefix . $core;
+                if ($widthInt <= 0 || strlen($signed) >= $widthInt) {
+                    return $signed;
+                }
+                if ($align === '<') {
+                    return str_pad($signed, $widthInt, ' ', STR_PAD_RIGHT);
+                }
+                if ($align === '^') {
+                    return self::centerPad($signed, $widthInt);
+                }
+                if ($align === '=') {
+                    return self::padAfterSign($signed, $widthInt, $zero === '0' ? '0' : ' ');
+                }
+                // default right-align (numbers)
+                if ($zero === '0') {
+                    return self::padAfterSign($signed, $widthInt, '0');
+                }
+                return str_pad($signed, $widthInt, ' ', STR_PAD_LEFT);
+            }
+            $formatted = PyStr::format($value);
+            if ($precision !== '') {
                 $formatted = substr($formatted, 0, (int) $precision);
             }
-            return self::pad($formatted, $width === '' ? 0 : (int) $width, $align, $zero === '0');
+            return self::pad($formatted, $widthInt, $align, $zero === '0');
         }
         if ($type === 's') {
             $formatted = PyStr::format($value);
@@ -281,10 +320,12 @@ class GenericWriter
         if (!$isNumber) {
             return PyStr::format($value);
         }
+        $widthInt = $width === '' ? 0 : (int) $width;
+        // '^' centring and '=' space-padding are applied after sprintf
+        // (sprintf only knows left/right alignment).
+        $includeWidth = $widthInt > 0 && $align !== '^' && !($align === '=' && $zero !== '0');
         $fmt = '%';
-        if ($align === '>') {
-            // sprintf numbers are right-aligned by default
-        } elseif ($align === '<') {
+        if ($align === '<') {
             $fmt .= '-';
         }
         if ($sign === '+' || $sign === ' ') {
@@ -293,7 +334,7 @@ class GenericWriter
         if ($zero === '0' && $align !== '<') {
             $fmt .= '0';
         }
-        if ($width !== '') {
+        if ($includeWidth) {
             $fmt .= $width;
         }
         if ($precision !== '') {
@@ -306,18 +347,23 @@ class GenericWriter
             default => 's',
         };
         if ($type === '%') {
-            $result = sprintf($fmt, (float) $value * 100);
-            return $result . '%';
-        }
-        if (in_array($type, ['d', 'b', 'c', 'o', 'x', 'X'], true)) {
+            $result = sprintf($fmt, (float) $value * 100) . '%';
+        } elseif (in_array($type, ['d', 'b', 'c', 'o', 'x', 'X'], true)) {
             // sprintf %b/%o are PHP-supported; %c prints a character
-            return sprintf($fmt, (int) $value);
-        }
-        if (in_array($type, ['e', 'E', 'f', 'F', 'g', 'G'], true)) {
+            $result = sprintf($fmt, (int) $value);
+        } elseif (in_array($type, ['e', 'E', 'f', 'F', 'g', 'G'], true)) {
             $result = sprintf($fmt, (float) $value);
-            return $type === 'F' ? strtoupper($result) : ($type === 'E' || $type === 'G' ? strtoupper($result) : $result);
+            $result = ($type === 'F' || $type === 'E' || $type === 'G') ? strtoupper($result) : $result;
+        } else {
+            $result = sprintf($fmt, $value);
         }
-        return sprintf($fmt, $value);
+        if ($align === '^' && $widthInt > 0) {
+            return self::centerPad($result, $widthInt);
+        }
+        if ($align === '=' && $zero !== '0' && $widthInt > 0) {
+            return self::padAfterSign($result, $widthInt, ' ');
+        }
+        return $result;
     }
 
     private static function pad(string $formatted, int $width, string $align, bool $zeroPad): string
@@ -329,12 +375,38 @@ class GenericWriter
             return str_pad($formatted, $width, ' ', STR_PAD_RIGHT);
         }
         if ($align === '^') {
-            return str_pad($formatted, $width, ' ', STR_PAD_BOTH);
+            return self::centerPad($formatted, $width);
         }
         if ($zeroPad) {
             return str_pad($formatted, $width, '0', STR_PAD_LEFT);
         }
         return str_pad($formatted, $width, ' ', STR_PAD_LEFT);
+    }
+
+    /** Centres with spaces; the extra pad character goes on the right (Python '^'). */
+    private static function centerPad(string $formatted, int $width): string
+    {
+        $totalPad = $width - strlen($formatted);
+        if ($totalPad <= 0) {
+            return $formatted;
+        }
+        $left = intdiv($totalPad, 2);
+        return str_repeat(' ', $left) . $formatted . str_repeat(' ', $totalPad - $left);
+    }
+
+    /** Pads after a leading sign character (Python '=' alignment / zero-padding). */
+    private static function padAfterSign(string $formatted, int $width, string $padChar): string
+    {
+        $len = strlen($formatted);
+        if ($width <= $len) {
+            return $formatted;
+        }
+        $signLen = 0;
+        if ($len > 0 && ($formatted[0] === '-' || $formatted[0] === '+' || $formatted[0] === ' ')) {
+            $signLen = 1;
+        }
+        $pad = str_repeat($padChar, $width - $len);
+        return substr($formatted, 0, $signLen) . $pad . substr($formatted, $signLen);
     }
 
     private function writeTemplate(mixed $template): void
@@ -944,6 +1016,9 @@ class GenericWriter
         $this->closeBlock();
         $this->closeColor();
         $this->closeDocument();
+        // Flush end templates even when no END segment was written
+        // (upstream sets the closing flags but never writes them).
+        $this->writeCloses();
         $this->closePattern();
     }
 }

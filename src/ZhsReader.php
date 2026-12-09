@@ -136,12 +136,14 @@ final class ZhsReader
      */
     public static function read($f, EmbPattern $out, ?array $settings = null): void
     {
-        fseek($f, 0x0F, SEEK_SET);
+        $base = ftell($f);
+        $base = $base === false ? 0 : $base;
+        fseek($f, $base + 0x0F, SEEK_SET);
         $stitchStartPosition = ReadHelper::readInt32le($f) ?? 0;
         $headerStartPosition = ReadHelper::readInt32le($f) ?? 0;
-        fseek($f, $headerStartPosition, SEEK_SET);
+        fseek($f, $base + $headerStartPosition, SEEK_SET);
         self::readZhsHeader($f, $out);
-        fseek($f, $stitchStartPosition, SEEK_SET);
+        fseek($f, $base + $stitchStartPosition, SEEK_SET);
         self::readZhsStitches($f, $out);
     }
 }

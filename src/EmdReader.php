@@ -66,7 +66,9 @@ final class EmdReader
      */
     public static function read($f, EmbPattern $out, ?array $settings = null): void
     {
-        fseek($f, 0x30, SEEK_SET);
+        $base = ftell($f);
+        $base = $base === false ? 0 : $base;
+        fseek($f, $base + 0x30, SEEK_SET);
         self::readEmdStitches($f, $out);
     }
 }

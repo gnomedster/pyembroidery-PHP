@@ -22,16 +22,22 @@ final class Vp3Writer
     /** @param resource $stream */
     public static function vp3WriteString8($stream, string $string): void
     {
-        WriteHelper::writeInt16be($stream, mb_strlen($string));
+        // Length prefix is a BYTE count (reader reads that many bytes);
+        // character counting corrupts every following field for
+        // non-ASCII text.
+        WriteHelper::writeInt16be($stream, strlen($string));
         WriteHelper::writeStringUtf8($stream, $string);
     }
 
     /** @param resource $stream */
     public static function vp3WriteString16($stream, string $string): void
     {
-        WriteHelper::writeInt16be($stream, mb_strlen($string) * 2);
         $encoded = mb_convert_encoding($string, 'UTF-16BE', 'UTF-8');
-        fwrite($stream, $encoded === false ? '' : $encoded);
+        if ($encoded === false) {
+            $encoded = '';
+        }
+        WriteHelper::writeInt16be($stream, strlen($encoded));
+        fwrite($stream, $encoded);
     }
 
     /**

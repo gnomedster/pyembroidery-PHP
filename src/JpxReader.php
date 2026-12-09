@@ -59,6 +59,8 @@ final class JpxReader
      */
     public static function read($f, EmbPattern $out, ?array $settings = null): void
     {
+        $base = ftell($f);
+        $base = $base === false ? 0 : $base;
         $stitchStartPosition = ReadHelper::readInt32le($f) ?? 0;
         fseek($f, 0x1C, SEEK_CUR);
         $colors = ReadHelper::readInt32le($f) ?? 0;
@@ -73,7 +75,7 @@ final class JpxReader
             // per read. We keep the index as the description on black.
             $out->addThread(["color" => 0x000000, "name" => "JPX index " . $colorIndex]);
         }
-        fseek($f, $stitchStartPosition, SEEK_SET);
+        fseek($f, $base + $stitchStartPosition, SEEK_SET);
         self::readJpxStitches($f, $out);
     }
 }

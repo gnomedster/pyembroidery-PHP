@@ -44,7 +44,9 @@ final class PecReader
         $pecGraphicIconHeight = ReadHelper::readInt8($f) ?? 38;
         fseek($f, 0xC, SEEK_CUR);
         $colorChanges = ReadHelper::readInt8($f) ?? 0;
-        $countColors = $colorChanges + 1; // PEC uses cc - 1, 0xFF means 0.
+        // PEC stores (colour count - 1); 0xFF is the writer's
+        // "no colours" sentinel (see PecWriter empty branch).
+        $countColors = $colorChanges === 0xFF ? 0 : $colorChanges + 1;
         $colorBytes = ReadHelper::readBytes($f, $countColors);
         /** @var list<int> $colorByteInts */
         $colorByteInts = [];
@@ -53,7 +55,9 @@ final class PecReader
         }
         $threads = [];
         self::mapPecColors($colorByteInts, $out, $pesChart, $threads);
-        fseek($f, 0x1D0 - $colorChanges, SEEK_CUR);
+        // Land on the stitch-block length field; total advance from the
+        // count byte is constant regardless of colour count.
+        fseek($f, 0x1D1 - $countColors, SEEK_CUR);
         $stitchBlockEnd = (ReadHelper::readInt24le($f) ?? 0) - 5 + ftell($f);
         // The end of this value is already 5 into the stitchblock.
 

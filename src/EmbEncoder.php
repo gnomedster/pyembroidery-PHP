@@ -47,47 +47,55 @@ class EmbEncoder
     /**
      * @param array<string, mixed>|null $settings
      */
+    /** @var array<string, mixed> constructor-derived defaults, restored per transcode() */
+    private array $initialState = [];
+
     public function __construct(?array $settings = null)
     {
         $settings ??= [];
-        $this->maxStitch = $settings["max_stitch"] ?? INF;
-        $this->maxJump = $settings["max_jump"] ?? INF;
-        $this->fullJump = $settings["full_jump"] ?? false;
-        $this->round = $settings["round"] ?? false;
-        $this->needleCount = $settings["needle_count"] ?? 5;
-        $this->threadChangeCommand = $settings["thread_change_command"] ?? EmbConstant::COLOR_CHANGE;
+        // Settings arrive from userland/JSON and may be scalars of the
+        // "wrong" type ("1", 5.0, true). Python coerces by truthiness/
+        // comparison; normalize here instead of TypeErroring on the
+        // typed properties (notably tie_on/tie_off accept booleans).
+        $toNumber = static function (mixed $v, float|int $default): float|int {
+            return is_numeric($v) ? $v + 0 : $default;
+        };
+        $this->maxStitch = array_key_exists("max_stitch", $settings)
+            ? $toNumber($settings["max_stitch"], INF) : INF;
+        $this->maxJump = array_key_exists("max_jump", $settings)
+            ? $toNumber($settings["max_jump"], INF) : INF;
+        $this->fullJump = (bool) ($settings["full_jump"] ?? false);
+        $this->round = (bool) ($settings["round"] ?? false);
+        $this->needleCount = (int) ($settings["needle_count"] ?? 5);
+        $this->threadChangeCommand = (int) ($settings["thread_change_command"] ?? EmbConstant::COLOR_CHANGE);
         if ($this->needleCount <= 1 && $this->threadChangeCommand === EmbConstant::NEEDLE_SET) {
             $this->threadChangeCommand = EmbConstant::STOP;
         }
-        $stripSequins = $settings["strip_sequins"] ?? true;
+        $stripSequins = (bool) ($settings["strip_sequins"] ?? true);
         // deprecated, use sequin_contingency.
         if ($stripSequins) {
             $this->sequinContingency = EmbConstant::CONTINGENCY_SEQUIN_JUMP;
         } else {
             $this->sequinContingency = EmbConstant::CONTINGENCY_SEQUIN_UTILIZE;
         }
-        $this->sequinContingency = $settings["sequin_contingency"] ?? $this->sequinContingency;
-
-        $this->writesSpeeds = $settings["writes_speeds"] ?? true;
-        $this->explicitTrim = $settings["explicit_trim"] ?? false;
-
-        $this->tieOnContingency = $settings["tie_on"] ?? EmbConstant::CONTINGENCY_TIE_ON_NONE;
-        if ($this->tieOnContingency === true) {
-            $this->tieOnContingency = EmbConstant::CONTINGENCY_TIE_ON_THREE_SMALL;
-        }
-        if ($this->tieOnContingency === false) {
-            $this->tieOnContingency = EmbConstant::CONTINGENCY_TIE_ON_NONE;
+        if (array_key_exists("sequin_contingency", $settings)) {
+            $this->sequinContingency = (int) $settings["sequin_contingency"];
         }
 
-        $this->tieOffContingency = $settings["tie_off"] ?? EmbConstant::CONTINGENCY_TIE_OFF_NONE;
-        if ($this->tieOffContingency === true) {
-            $this->tieOffContingency = EmbConstant::CONTINGENCY_TIE_OFF_THREE_SMALL;
-        }
-        if ($this->tieOffContingency === false) {
-            $this->tieOffContingency = EmbConstant::CONTINGENCY_TIE_OFF_NONE;
-        }
+        $this->writesSpeeds = (bool) ($settings["writes_speeds"] ?? true);
+        $this->explicitTrim = (bool) ($settings["explicit_trim"] ?? false);
 
-        $this->longStitchContingency = $settings["long_stitch_contingency"] ?? EmbConstant::CONTINGENCY_LONG_STITCH_JUMP_NEEDLE;
+        $tieOn = $settings["tie_on"] ?? EmbConstant::CONTINGENCY_TIE_ON_NONE;
+        $this->tieOnContingency = ($tieOn === true || $tieOn === 1)
+            ? EmbConstant::CONTINGENCY_TIE_ON_THREE_SMALL
+            : ((int) $tieOn);
+
+        $tieOff = $settings["tie_off"] ?? EmbConstant::CONTINGENCY_TIE_OFF_NONE;
+        $this->tieOffContingency = ($tieOff === true || $tieOff === 1)
+            ? EmbConstant::CONTINGENCY_TIE_OFF_THREE_SMALL
+            : ((int) $tieOff);
+
+        $this->longStitchContingency = (int) ($settings["long_stitch_contingency"] ?? EmbConstant::CONTINGENCY_LONG_STITCH_JUMP_NEEDLE);
 
         $this->matrix = new EmbMatrix();
         $translate = $settings["translate"] ?? null;
@@ -112,6 +120,64 @@ class EmbEncoder
         if ($rotate !== null) {
             $this->matrix->postRotate($rotate);
         }
+
+        $this->initialState = $this->snapshotState();
+    }
+
+    /** @return array<string, mixed> */
+    private function snapshotState(): array
+    {
+        return [
+            "maxStitch" => $this->maxStitch,
+            "maxJump" => $this->maxJump,
+            "fullJump" => $this->fullJump,
+            "round" => $this->round,
+            "needleCount" => $this->needleCount,
+            "threadChangeCommand" => $this->threadChangeCommand,
+            "sequinContingency" => $this->sequinContingency,
+            "writesSpeeds" => $this->writesSpeeds,
+            "explicitTrim" => $this->explicitTrim,
+            "tieOnContingency" => $this->tieOnContingency,
+            "tieOffContingency" => $this->tieOffContingency,
+            "longStitchContingency" => $this->longStitchContingency,
+            "matrix" => [...$this->matrix->m],
+        ];
+    }
+
+    /**
+     * Restores constructor-derived defaults and clears run state, so a
+     * reused encoder does not leak inline-matrix shifts, OPTION_*
+     * changes or sequin-mode state from a previous transcode().
+     */
+    private function resetRunState(): void
+    {
+        if ($this->initialState === []) {
+            return;
+        }
+        $s = $this->initialState;
+        $this->maxStitch = $s["maxStitch"];
+        $this->maxJump = $s["maxJump"];
+        $this->fullJump = $s["fullJump"];
+        $this->round = $s["round"];
+        $this->needleCount = $s["needleCount"];
+        $this->threadChangeCommand = $s["threadChangeCommand"];
+        $this->sequinContingency = $s["sequinContingency"];
+        $this->writesSpeeds = $s["writesSpeeds"];
+        $this->explicitTrim = $s["explicitTrim"];
+        $this->tieOnContingency = $s["tieOnContingency"];
+        $this->tieOffContingency = $s["tieOffContingency"];
+        $this->longStitchContingency = $s["longStitchContingency"];
+        $this->matrix = new EmbMatrix([...$s["matrix"]]);
+        $this->position = 0;
+        $this->orderIndex = -1;
+        $this->changeSequence = [];
+        $this->stitch = null;
+        $this->stateTrimmed = true;
+        $this->stateSequinMode = false;
+        $this->stateJumping = false;
+        $this->needleX = 0;
+        $this->needleY = 0;
+        $this->highFlags = 0;
     }
 
     public function transcode(EmbPattern $sourcePattern, EmbPattern $destinationPattern): EmbPattern
@@ -121,6 +187,7 @@ class EmbEncoder
             $sourcePattern = $destinationPattern->copy();
             $destinationPattern->clear();
         }
+        $this->resetRunState();
         $this->sourcePattern = $sourcePattern;
         $this->destinationPattern = $destinationPattern;
         $this->transcodeMetadata();

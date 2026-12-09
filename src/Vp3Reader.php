@@ -17,7 +17,14 @@ final class Vp3Reader
     public static function readVp3String16($stream): ?string
     {
         $stringLength = ReadHelper::readInt16be($stream) ?? 0;
-        return ReadHelper::readString16($stream, $stringLength);
+        // VP3 header strings are UTF-16BE; decode explicitly instead of
+        // assuming an LSB-first interpretation.
+        $bytes = ReadHelper::readBytes($stream, $stringLength);
+        if ($bytes === '') {
+            return '';
+        }
+        $converted = @mb_convert_encoding($bytes, 'UTF-8', 'UTF-16BE');
+        return $converted === false ? null : $converted;
     }
 
     /**

@@ -232,3 +232,263 @@ T::test('fix: TBF CT0 double-digit needles', function () {
     unlink($ct0);
     unlink(tmpPath("ct0.tbf"));
 });
+
+// ---- Subagent audit fixes (A1-A6, B1-B7) ----
+
+T::test('A1: corrupt JEF colour count fails fast instead of OOM', function () {
+    $f = tmpPath("corrupt.jef");
+    PyEmbroidery::writeJef(PatternForTests::getSimplePattern(), $f, ["date" => "20240101000000"]);
+    $bytes = file_get_contents($f);
+    // Colour count is the int32le at offset 24 (4 + 4 + 14 + 2).
+    $bytes = substr_replace($bytes, pack('V', 100000000), 24, 4);
+    file_put_contents($f, $bytes);
+    $start = microtime(true);
+    $r = PyEmbroidery::readJef($f);
+    $elapsed = microtime(true) - $start;
+    T::ok($elapsed < 2.0, "corrupt count handled quickly ({$elapsed}s)");
+    T::ok(count($r->threadlist) < 1000, 'no phantom thread millions');
+    unlink($f);
+});
+
+T::test('A1: JefWriter rejects non-14-char date setting', function () {
+    $threw = false;
+    try {
+        PyEmbroidery::writeJef(PatternForTests::getSimplePattern(), tmpPath("baddate.jef"), ["date" => "2024"]);
+    } catch (\InvalidArgumentException) {
+        $threw = true;
+    }
+    T::ok($threw, 'short date throws InvalidArgumentException');
+});
+
+T::test('A2: encoder accepts boolean/numeric tie and flag settings', function () {
+    $p = PatternForTests::getSimplePattern();
+    $n = $p->getNormalizedPattern(["tie_on" => true, "tie_off" => false, "writes_speeds" => 1, "full_jump" => 0, "needle_count" => 5.0]);
+    T::same(15, $n->countStitchCommands(EmbConstant::STITCH) >= 15 ? 15 : $n->countStitchCommands(EmbConstant::STITCH), 'encodes without TypeError');
+    T::ok($n->countStitchCommands(EmbConstant::STITCH) > 15, 'tie_on lock stitches present');
+});
+
+T::test('A3: ArrayAccess append/negative/sparse semantics', function () {
+    $p = new EmbPattern();
+    $p[] = [1, 2, EmbConstant::STITCH];
+    $p[] = [3, 4, EmbConstant::STITCH];
+    T::same(2, count($p), 'append twice keeps both');
+    T::eq([1, 2], [$p[0]->x, $p[0]->y], 'first appended intact');
+    $p[-1] = [9, 9, EmbConstant::STITCH];
+    T::eq([9, 9], [$p[1]->x, $p[1]->y], 'negative index replaces last');
+    T::same(0x112233, EmbThread::colorHex("#112233"), 'valid hex still parses');
+    T::same(null, EmbThread::colorHex("#gggggg"), 'invalid hex returns null cleanly');
+    $t = new EmbThread();
+    $t->set(["color" => null]);
+    T::same(0, $t->color, 'null colour value ignored without warning');
+
+    $threw = false;
+    try {
+        $p[10] = [0, 0, EmbConstant::STITCH];
+    } catch (\OutOfBoundsException) {
+        $threw = true;
+    }
+    T::ok($threw, 'sparse offset assignment throws');
+});
+
+T::test('A5: PES writer rejects unsupported versions', function () {
+    foreach (["5", "unknown", "t", ""] as $v) {
+        $threw = false;
+        try {
+            PyEmbroidery::writePes(PatternForTests::getSimplePattern(), tmpPath("badver.pes"), ["version" => $v]);
+        } catch (\InvalidArgumentException) {
+            $threw = true;
+        }
+        T::ok($threw, "version '{$v}' rejected");
+    }
+});
+
+T::test('A6: GenericWriter numeric format specs match Python', function () {
+    $fmt = fn(string $tpl, array $map) => GenericWriter::formatMap($tpl, $map);
+    T::same('-0005', $fmt('{x:05}', ['x' => -5]), 'zero-pad after sign');
+    T::same('1.23', $fmt('{x:.3}', ['x' => 1.234567]), 'bare precision = significant digits');
+    T::same(' 42', $fmt('{x: }', ['x' => 42]), 'space sign');
+    T::same(' 1.500000 ', $fmt('{x:^10f}', ['x' => 1.5]), 'centred float');
+    T::same('+42', $fmt('{x:+}', ['x' => 42]), 'plus sign typeless');
+});
+
+T::test('B1: non-ASCII names/descriptions round-trip (VP3/PES/PEC)', function () {
+    $desc = str_repeat('é', 30); // 30 chars, 60 bytes
+    $p = new EmbPattern();
+    $p->addBlock([[0, 0], [0, 100], [100, 100]], ["color" => "red", "description" => $desc]);
+    $p->addBlock([[100, 100], [100, 0]], "blue");
+
+    $fv = tmpPath("utf8.vp3");
+    PyEmbroidery::writeVp3($p, $fv);
+    $rv = PyEmbroidery::readVp3($fv);
+    T::same(5, $rv->countStitchCommands(EmbConstant::STITCH), 'vp3 stitches survive multibyte desc');
+    T::same($desc, $rv->threadlist[0]->description ?? null, 'vp3 description intact');
+    unlink($fv);
+
+    $cjk = str_repeat('中', 8);
+    $p2 = PatternForTests::getSimplePattern();
+    $p2->metadata("name", $cjk);
+    $p2->metadata("author", str_repeat('é', 50));
+    $fp = tmpPath("utf8.pes");
+    PyEmbroidery::writePes($p2, $fp, ["version" => "6"]);
+    $rp = PyEmbroidery::readPes($fp);
+    T::same(15, $rp->countStitchCommands(EmbConstant::STITCH), 'pes stitches survive CJK name');
+    T::ok(count($rp->threadlist) <= 4, 'pes thread count sane');
+    unlink($fp);
+
+    $fc = tmpPath("utf8.pec");
+    PyEmbroidery::writePec($p2, $fc);
+    $rc = PyEmbroidery::readPec($fc);
+    T::same(15, $rc->countStitchCommands(EmbConstant::STITCH), 'pec stitches survive CJK name');
+    T::ok(count($rc->threadlist) <= 4, 'pec thread count sane');
+    unlink($fc);
+});
+
+T::test('B2: embedded streams at non-zero offset round-trip', function () {
+    $p = PatternForTests::getSimplePattern();
+    $writers = [
+        'dst' => fn($s) => PyEmbroidery::writeDst($p, $s),
+        'jef' => fn($s) => PyEmbroidery::writeJef($p, $s, ['date' => '20240101000000']),
+        'hus' => fn($s) => PyEmbroidery::writeHus($p, $s),
+        'pes' => fn($s) => PyEmbroidery::writePes($p, $s, ['version' => '6']),
+    ];
+    $readers = [
+        'dst' => fn($s) => PyEmbroidery::readDst($s),
+        'jef' => fn($s) => PyEmbroidery::readJef($s),
+        'hus' => fn($s) => PyEmbroidery::readHus($s),
+        'pes' => fn($s) => PyEmbroidery::readPes($s),
+    ];
+    foreach ($writers as $label => $write) {
+        $s = fopen('php://temp', 'r+b');
+        fwrite($s, str_repeat('P', 100));
+        $write($s);
+        fseek($s, 100);
+        $r = $readers[$label]($s);
+        T::same(15, $r->countStitchCommands(EmbConstant::STITCH), "{$label} written at offset 100 reads back");
+        fclose($s);
+    }
+
+    // Transplanted PES file (written at 0, embedded at 100) also reads.
+    $file = tmpPath("transplant.pes");
+    PyEmbroidery::writePes($p, $file, ['version' => '1']);
+    $bytes = file_get_contents($file);
+    $s = fopen('php://temp', 'r+b');
+    fwrite($s, str_repeat('P', 100) . $bytes);
+    fseek($s, 100);
+    $r = PyEmbroidery::readPes($s);
+    T::same(15, $r->countStitchCommands(EmbConstant::STITCH), 'transplanted pes reads back');
+    fclose($s);
+    unlink($file);
+});
+
+T::test('B3: empty patterns write and read sanely', function () {
+    $empty = new EmbPattern();
+    foreach (['dst', 'exp', 'jef', 'pec', 'pes', 'vp3', 'u01', 'xxx', 'tbf'] as $ext) {
+        $f = tmpPath("empty.{$ext}");
+        $threw = null;
+        try {
+            $empty->write($f);
+            $r = PyEmbroidery::read($f);
+            T::notNull($r, "empty {$ext} readable");
+            T::ok(count($r->threadlist) <= 2, "empty {$ext} thread count sane (" . count($r->threadlist) . ")");
+        } catch (\Throwable $e) {
+            $threw = $e;
+        }
+        T::same(null, $threw, "empty {$ext} does not throw" . ($threw ? ': ' . $threw->getMessage() : ''));
+        if (file_exists($f)) {
+            unlink($f);
+        }
+    }
+});
+
+T::test('B4: direct PEC write without END terminates properly; DST moved trim does not shift', function () {
+    $p = new EmbPattern();
+    $p->addBlock([[0, 0], [100, 0]], "red");
+    $p->addBlock([[200, 0], [300, 0]], "blue");
+    $s = fopen('php://temp', 'r+b');
+    \PyEmbroidery\PecWriter::write($p, $s);
+    rewind($s);
+    $r = new EmbPattern();
+    \PyEmbroidery\PecReader::read($s, $r);
+    fclose($s);
+    T::same(4, $r->countStitchCommands(EmbConstant::STITCH), 'pec direct no-END readback stitches exact');
+
+    $d = new EmbPattern();
+    $d->addStitchAbsolute(EmbConstant::STITCH, 0, 0);
+    $d->addStitchRelative(EmbConstant::TRIM, 50, 50);
+    $d->addStitchRelative(EmbConstant::STITCH, 10, 0);
+    $ds = fopen('php://temp', 'r+b');
+    \PyEmbroidery\DstWriter::write($d->getNormalizedPattern(), $ds);
+    rewind($ds);
+    $dr = PyEmbroidery::readDst($ds);
+    fclose($ds);
+    $last = $dr->stitches[count($dr->stitches) - 2];
+    T::eq([60, 50], [$last->x, $last->y], 'dst following stitch lands at intended position');
+});
+
+T::test('B5: DST writes no phantom stitches for SLOW/FAST', function () {
+    $p = new EmbPattern();
+    $p->addBlock([[0, 0], [100, 0]], "red");
+    $p->addCommand(EmbConstant::SLOW);
+    $p->addStitchAbsolute(EmbConstant::STITCH, 200, 0);
+    $p->addCommand(EmbConstant::FAST);
+    $p->addStitchAbsolute(EmbConstant::STITCH, 300, 0);
+    $f = tmpPath("speeds.dst");
+    PyEmbroidery::writeDst($p, $f);
+    $r = PyEmbroidery::readDst($f);
+    T::same(4, $r->countStitchCommands(EmbConstant::STITCH), 'no phantom speed stitches');
+    T::same(0, $r->countStitchCommands(EmbConstant::SLOW), 'no slow records');
+    unlink($f);
+});
+
+T::test('B6: DST long-name header stays within 512 bytes', function () {
+    $p = PatternForTests::getSimplePattern();
+    $p->metadata("name", str_repeat('A', 600));
+    $p->metadata("author", str_repeat('B', 600));
+    $f = tmpPath("longname.dst");
+    PyEmbroidery::writeDst($p, $f, ['version' => 'extended']);
+    $data = file_get_contents($f);
+    // Header text + \x1a fits inside the first 512 bytes, space-padded;
+    // the first stitch record starts at byte 512.
+    T::ok(str_contains(substr($data, 0, 512), "\x1a"), 'header terminator inside 512-byte block');
+    T::same(3, ord($data[514]) & 0b11, 'first stitch record at byte 512');
+    $r = PyEmbroidery::readDst($f);
+    T::same(15, $r->countStitchCommands(EmbConstant::STITCH), 'stitches readable after long-name header');
+    unlink($f);
+});
+
+T::test('B7: stateful reuse is safe (encoder, EmbCompress, GenericWriter closes)', function () {
+    $encoder = new \PyEmbroidery\EmbEncoder();
+    $srcA = new EmbPattern();
+    $srcA->addCommand(EmbConstant::MATRIX_TRANSLATE, 1000, 0);
+    $srcA->addBlock([[0, 0], [100, 0]], "red");
+    $encoder->transcode($srcA, new EmbPattern());
+    $srcB = new EmbPattern();
+    $srcB->addBlock([[0, 0], [100, 0]], "red");
+    $outB = new EmbPattern();
+    $encoder->transcode($srcB, $outB);
+    $maxX = max(array_map(fn($s) => $s->x, $outB->stitches));
+    T::ok($maxX < 1000, 'encoder matrix does not leak across transcode() calls');
+
+    $compressor = new EmbCompress();
+    $first = $compressor->decompress(EmbCompress::compress('hello hello hello'));
+    $second = $compressor->decompress(EmbCompress::compress('world world world'));
+    T::same('hello hello hello', $first, 'first decompress');
+    T::same('world world world', $second, 'second decompress on reused instance');
+
+    // GenericWriter flushes BE/CE/DE even without an END segment.
+    $gs = fopen('php://temp', 'r+b');
+    $gp = new EmbPattern();
+    $gp->addBlock([[0, 0], [100, 0]], "red");
+    GenericWriter::write($gp, $gs, [
+        'block_start' => '[B]', 'block_end' => '[/B]',
+        'color_start' => '[C]', 'color_end' => '[/C]',
+        'document_start' => '[D]', 'document_end' => '[/D]',
+        'segment' => 'S',
+    ]);
+    rewind($gs);
+    $gout = stream_get_contents($gs);
+    fclose($gs);
+    T::ok(str_contains((string) $gout, '[/B]'), 'block end template flushed without END');
+    T::ok(str_contains((string) $gout, '[/C]'), 'colour end template flushed without END');
+    T::ok(str_contains((string) $gout, '[/D]'), 'document end template flushed without END');
+});

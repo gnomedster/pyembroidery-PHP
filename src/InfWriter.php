@@ -38,8 +38,8 @@ final class InfWriter
             $chart = $thread->chart ?? "Unknown";
             WriteHelper::writeInt16be(
                 $f,
-                11 + mb_strlen($details) + mb_strlen($chart)
-            ); // 2 + 2 + 1 + 1 + 1 + 2 + d + 1 + c + 1 = 11 + d + c
+                11 + strlen($details) + strlen($chart)
+            ); // byte length: 2 + 2 + 1 + 1 + 1 + 2 + d + 1 + c + 1 = 11 + d + c
             WriteHelper::writeInt16be($f, $index); // record index
             $index++;
             WriteHelper::writeInt8($f, $thread->getRed());

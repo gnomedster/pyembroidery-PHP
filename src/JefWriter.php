@@ -37,6 +37,15 @@ final class JefWriter
             $commandCountMax = $settings["trim_at"] ?? $commandCountMax;
             $dateString = $settings["date"] ?? $dateString;
         }
+        $dateString = (string) $dateString;
+        if (strlen($dateString) !== 14) {
+            // The JEF header has a fixed 14-byte date field; any other
+            // length shifts every following field and produces a file
+            // no reader (including ours) can parse back.
+            throw new \InvalidArgumentException(
+                "JEF 'date' setting must be exactly 14 characters (YYYYMMDDHHMMSS), got " . strlen($dateString)
+            );
+        }
 
         $pattern->fixColorCount();
 
@@ -51,8 +60,10 @@ final class JefWriter
             // Iterate all stitches.
             $flags = $stitch->command & EmbConstant::COMMAND_MASK;
             if ($flags === EmbConstant::COLOR_CHANGE || $indexInThreadlist === 0) {
-                // If color change *or* initial color unset.
-                $thread = $pattern->threadlist[$indexInThreadlist];
+                // If color change *or* initial color unset. Filler for
+                // missing threads: stitch-less patterns (END/JUMP only)
+                // have no threadlist entries after fixColorCount().
+                $thread = $pattern->getThreadOrFiller($indexInThreadlist);
                 $indexInThreadlist++;
                 $colorCount++;
                 $indexOfJefthread = $thread->findNearestColorIndex($jefThreads);

@@ -15,6 +15,8 @@ final class PesReader
      */
     public static function read($f, EmbPattern $out, ?array $settings = null): void
     {
+        $base = ftell($f);
+        $base = $base === false ? 0 : $base;
         $loadedThreadValues = [];
         $pesString = ReadHelper::readString8($f, 8);
 
@@ -70,7 +72,26 @@ final class PesReader
         } else {
             // Header is unrecognised.
         }
-        fseek($f, $pecBlockPosition, SEEK_SET);
+        // The stored PEC-block position is stream-absolute in files
+        // written at a non-zero offset, but file-relative in files
+        // written at offset 0 and later embedded/transplanted into a
+        // container stream. Disambiguate by peeking for the PEC
+        // block's "LA:" header at each candidate position.
+        $pecTarget = $pecBlockPosition;
+        if ($base !== 0) {
+            foreach (array_values(array_unique([$pecBlockPosition, $base + $pecBlockPosition])) as $candidate) {
+                $current = ftell($f);
+                if ($current !== false && @fseek($f, $candidate, SEEK_SET) === 0) {
+                    $peek = ReadHelper::readBytes($f, 3);
+                    fseek($f, $current, SEEK_SET);
+                    if ($peek === "LA:") {
+                        $pecTarget = $candidate;
+                        break;
+                    }
+                }
+            }
+        }
+        fseek($f, $pecTarget, SEEK_SET);
         PecReader::readPec($f, $out, $loadedThreadValues);
         $out->interpolateDuplicateColorAsStop();
     }

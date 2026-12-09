@@ -30,8 +30,12 @@ final class ExpWriter
             // Python int(round(...)) uses banker's rounding.
             $dx = (int) round($x - $xx, 0, PHP_ROUND_HALF_EVEN);
             $dy = (int) round($y - $yy, 0, PHP_ROUND_HALF_EVEN);
-            $xx += $dx;
-            $yy += $dy;
+            // TRIM/COLOR_CHANGE/STOP records carry no displacement in
+            // EXP; only advance the tracked position for records that do.
+            if ($data === EmbConstant::STITCH || $data === EmbConstant::JUMP) {
+                $xx += $dx;
+                $yy += $dy;
+            }
             if ($data === EmbConstant::STITCH) {
                 $deltaX = $dx & 0xFF;
                 $deltaY = (-$dy) & 0xFF;

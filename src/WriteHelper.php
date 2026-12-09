@@ -85,4 +85,24 @@ final class WriteHelper
     {
         fwrite($stream, $string);
     }
+
+    /**
+     * Truncates a UTF-8 string to at most $maxBytes bytes without
+     * splitting a multi-byte character. Used for fixed-width byte
+     * fields (DST/PEC labels, PES strings) where counting characters
+     * instead of bytes corrupts the file layout.
+     */
+    public static function truncateUtf8Bytes(string $string, int $maxBytes): string
+    {
+        if (strlen($string) <= $maxBytes) {
+            return $string;
+        }
+        if (!mb_check_encoding($string, 'UTF-8')) {
+            return substr($string, 0, $maxBytes);
+        }
+        while (strlen($string) > $maxBytes && $string !== '') {
+            $string = mb_substr($string, 0, -1);
+        }
+        return $string;
+    }
 }

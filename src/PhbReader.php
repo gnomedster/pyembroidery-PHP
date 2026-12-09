@@ -15,8 +15,10 @@ final class PhbReader
      */
     public static function read($f, EmbPattern $out, ?array $settings = null): void
     {
+        $base = ftell($f);
+        $base = $base === false ? 0 : $base;
         // should start #PHB0003
-        fseek($f, 0x71, SEEK_SET);
+        fseek($f, $base + 0x71, SEEK_SET);
         $colorCount = ReadHelper::readInt16le($f) ?? 0;
         $threadset = EmbThreadPec::getThreadSet();
         for ($i = 0; $i < $colorCount; $i++) {
@@ -24,9 +26,9 @@ final class PhbReader
             $out->addThread($threadset[$idx]);
         }
 
-        $fileOffset = 0x52;
+        $fileOffset = $base + 0x52;
 
-        fseek($f, 0x54, SEEK_SET);
+        fseek($f, $base + 0x54, SEEK_SET);
         $fileOffset += ReadHelper::readInt32le($f) ?? 0;
 
         fseek($f, $fileOffset, SEEK_SET);

@@ -15,6 +15,8 @@ final class HusReader
      */
     public static function read($f, EmbPattern $out, ?array $settings = null): void
     {
+        $base = ftell($f);
+        $base = $base === false ? 0 : $base;
         $magicCode = ReadHelper::readInt32le($f);
         $numberOfStitches = ReadHelper::readInt32le($f) ?? 0;
         $numberOfColors = ReadHelper::readInt32le($f) ?? 0;
@@ -34,17 +36,20 @@ final class HusReader
 
         $husThreadSet = EmbThreadHus::getThreadSet();
         for ($i = 0; $i < $numberOfColors; $i++) {
-            $index = ReadHelper::readInt16le($f) ?? 0;
+            $index = ReadHelper::readInt16le($f);
+            if ($index === null) {
+                break; // truncated colour table: stop (see JefReader)
+            }
             // Modulo like the SEW/JEF readers: a corrupt/out-of-range
             // chart index wraps instead of crashing (upstream raises
             // IndexError here).
             $out->addThread($husThreadSet[$index % count($husThreadSet)]);
         }
-        fseek($f, $commandOffset, SEEK_SET);
+        fseek($f, $base + $commandOffset, SEEK_SET);
         $commandCompressed = ReadHelper::readBytes($f, $xOffset - $commandOffset);
-        fseek($f, $xOffset, SEEK_SET);
+        fseek($f, $base + $xOffset, SEEK_SET);
         $xCompressed = ReadHelper::readBytes($f, $yOffset - $xOffset);
-        fseek($f, $yOffset, SEEK_SET);
+        fseek($f, $base + $yOffset, SEEK_SET);
         $yCompressed = ReadHelper::readBytes($f, PHP_INT_MAX);
 
         $commandDecompressed = EmbCompress::expand($commandCompressed, $numberOfStitches);

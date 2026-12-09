@@ -55,6 +55,8 @@ final class SewReader
      */
     public static function read($f, EmbPattern $out, ?array $settings = null): void
     {
+        $base = ftell($f);
+        $base = $base === false ? 0 : $base;
         $threads = EmbThreadSew::getThreadSet();
         $colors = ReadHelper::readInt16le($f) ?? 0;
         for ($c = 0; $c < $colors; $c++) {
@@ -62,7 +64,7 @@ final class SewReader
             $out->addThread($threads[$index]);
         }
 
-        fseek($f, 0x1D78, SEEK_SET);
+        fseek($f, $base + 0x1D78, SEEK_SET);
         self::readSewStitches($f, $out);
     }
 }

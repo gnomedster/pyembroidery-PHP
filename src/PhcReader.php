@@ -15,7 +15,9 @@ final class PhcReader
      */
     public static function read($f, EmbPattern $out, ?array $settings = null): void
     {
-        fseek($f, 0x4A, SEEK_SET);
+        $base = ftell($f);
+        $base = $base === false ? 0 : $base;
+        fseek($f, $base + 0x4A, SEEK_SET);
         $pecGraphicIconHeight = ReadHelper::readInt8($f) ?? 0;
         fseek($f, 1, SEEK_CUR);
         $pecGraphicByteStride = ReadHelper::readInt8($f) ?? 0;
@@ -37,11 +39,11 @@ final class PhcReader
             $colorCount,
             $out->threadlist
         );
-        fseek($f, 0x2B, SEEK_SET);
+        fseek($f, $base + 0x2B, SEEK_SET);
         $pecAdd = ReadHelper::readInt8($f) ?? 0; // Size of pre-graphics, post copyright header.
         fseek($f, 4, SEEK_CUR); // 0x30, graphics end size.
         $pecOffset = ReadHelper::readInt16le($f) ?? 0;
-        fseek($f, $pecOffset + $pecAdd, SEEK_SET);
+        fseek($f, $base + $pecOffset + $pecAdd, SEEK_SET);
         $bytesInSection = ReadHelper::readInt16le($f) ?? 0; // Primary bounds.
         fseek($f, $bytesInSection, SEEK_CUR);
         $bytesInSection2 = ReadHelper::readInt32le($f) ?? 0; // Sectional bounds.

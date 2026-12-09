@@ -537,6 +537,11 @@ final class EmbCompress
 
     public function decompress(string $inputData, ?int $uncompressedSize = null): string
     {
+        // Reset all run state so one instance can be reused safely
+        // (upstream never resets bitPosition, corrupting later calls).
+        $this->bitPosition = 0;
+        $this->characterHuffman = null;
+        $this->distanceHuffman = null;
         $this->inputData = $inputData;
         /** @var list<int> $outputData */
         $outputData = [];

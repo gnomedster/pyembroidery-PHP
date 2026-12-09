@@ -183,9 +183,9 @@ final class DatReader
     /**
      * @param resource $f
      */
-    public static function readSunstarDat($f, EmbPattern $out): void
+    public static function readSunstarDat($f, EmbPattern $out, int $base = 0): void
     {
-        fseek($f, 0x100, SEEK_SET);
+        fseek($f, $base + 0x100, SEEK_SET);
         self::readSunstarDatStitches($f, $out);
     }
 
@@ -195,9 +195,11 @@ final class DatReader
      */
     public static function read($f, EmbPattern $out, ?array $settings = null): void
     {
+        $base = ftell($f);
+        $base = $base === false ? 0 : $base;
         if (!self::readBarudanDat($f, $out)) {
-            fseek($f, 0, SEEK_SET);
-            self::readSunstarDat($f, $out);
+            fseek($f, $base, SEEK_SET);
+            self::readSunstarDat($f, $out, $base);
         }
     }
 }

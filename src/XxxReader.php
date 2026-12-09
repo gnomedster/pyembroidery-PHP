@@ -18,9 +18,11 @@ final class XxxReader
      */
     public static function read($f, EmbPattern $out, ?array $settings = null): void
     {
+        $base = ftell($f);
+        $base = $base === false ? 0 : $base;
         fseek($f, 0x27, SEEK_CUR);
         $numOfColors = ReadHelper::readInt16le($f) ?? 0;
-        fseek($f, 0x100, SEEK_SET);
+        fseek($f, $base + 0x100, SEEK_SET);
         while (true) {
             $b1 = ReadHelper::readInt8($f);
             if ($b1 === null) {

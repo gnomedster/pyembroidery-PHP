@@ -82,7 +82,9 @@ final class PmvReader
      */
     public static function read($f, EmbPattern $out, ?array $settings = null): void
     {
-        fseek($f, 0x64, SEEK_SET);
+        $base = ftell($f);
+        $base = $base === false ? 0 : $base;
+        fseek($f, $base + 0x64, SEEK_SET);
         self::readPmvStitches($f, $out);
     }
 }

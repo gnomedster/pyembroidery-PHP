@@ -62,7 +62,11 @@ final class PecWriter
     public static function writePecHeader(EmbPattern $pattern, $f, array $threadlist): array
     {
         $name = $pattern->getMetadata("name", "Untitled");
-        $nameStr = is_string($name) ? mb_substr($name, 0, 8) : PyStr::format($name);
+        // Label field is 16 BYTES: cap at 8 chars (upstream) and 16 bytes
+        // so multi-byte names cannot overflow the fixed-width field.
+        $nameStr = is_string($name)
+            ? WriteHelper::truncateUtf8Bytes(mb_substr($name, 0, 8), 16)
+            : PyStr::format($name);
         WriteHelper::writeStringUtf8($f, sprintf("LA:%-16s\r", $nameStr));
         fwrite($f, "\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\xFF\x00");
         WriteHelper::writeInt8($f, (int) (self::PEC_ICON_WIDTH / 8)); // PEC BYTE STRIDE
@@ -205,6 +209,7 @@ final class PecWriter
         $colorTwo = true;
         $jumping = true;
         $init = true;
+        $sawEnd = false;
         $xx = 0;
         $yy = 0;
         foreach ($pattern->stitches as $stitch) {
@@ -213,8 +218,13 @@ final class PecWriter
             $data = $stitch->command & EmbConstant::COMMAND_MASK;
             $dx = (int) round($x - $xx, 0, PHP_ROUND_HALF_EVEN);
             $dy = (int) round($y - $yy, 0, PHP_ROUND_HALF_EVEN);
-            $xx += $dx;
-            $yy += $dy;
+            // COLOR_CHANGE/STOP/TRIM records carry no displacement;
+            // advancing for them would lose a hand-built move before
+            // such a command (the encoder never produces those).
+            if ($data === EmbConstant::STITCH || $data === EmbConstant::JUMP) {
+                $xx += $dx;
+                $yy += $dy;
+            }
             if ($data === EmbConstant::STITCH) {
                 if ($jumping) {
                     if ($dx != 0 && $dy != 0) {
@@ -248,9 +258,16 @@ final class PecWriter
                 // pass
             } elseif ($data === EmbConstant::END) {
                 fwrite($f, "\xff");
+                $sawEnd = true;
                 break;
             }
             $init = false;
+        }
+        if (!$sawEnd) {
+            // No END in a hand-built pattern: emit the FF 00 terminator
+            // pair explicitly, otherwise the reader continues into the
+            // graphics bytes as phantom stitches.
+            fwrite($f, "\xff\x00");
         }
     }
 }

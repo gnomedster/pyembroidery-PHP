@@ -105,12 +105,26 @@ final class EmbPattern implements ArrayAccess, Countable, IteratorAggregate
         yield from $this->stitches;
     }
 
+    /**
+     * Normalizes a stitch offset: negative indexes count from the end
+     * (Python list semantics). Returns the raw index, possibly out of
+     * range; callers bounds-check.
+     */
+    private function normalizeStitchOffset(int $offset): int
+    {
+        return $offset < 0 ? count($this->stitches) + $offset : $offset;
+    }
+
     public function offsetExists(mixed $offset): bool
     {
         if (is_string($offset)) {
             return isset($this->extras[$offset]);
         }
-        return isset($this->stitches[$offset]);
+        if (!is_int($offset)) {
+            return false;
+        }
+        $idx = $this->normalizeStitchOffset($offset);
+        return $idx >= 0 && $idx < count($this->stitches);
     }
 
     public function offsetGet(mixed $offset): mixed
@@ -121,10 +135,14 @@ final class EmbPattern implements ArrayAccess, Countable, IteratorAggregate
             }
             return $this->extras[$offset];
         }
-        if (!isset($this->stitches[$offset])) {
+        if (!is_int($offset)) {
+            throw new OutOfBoundsException("EmbPattern stitch index must be int or metadata string");
+        }
+        $idx = $this->normalizeStitchOffset($offset);
+        if ($idx < 0 || $idx >= count($this->stitches)) {
             throw new OutOfBoundsException("EmbPattern stitch index {$offset} out of range");
         }
-        return $this->stitches[$offset];
+        return $this->stitches[$idx];
     }
 
     public function offsetSet(mixed $offset, mixed $value): void
@@ -133,7 +151,25 @@ final class EmbPattern implements ArrayAccess, Countable, IteratorAggregate
             $this->extras[$offset] = $value;
             return;
         }
-        $this->stitches[$offset] = self::toStitch($value);
+        $stitch = self::toStitch($value);
+        if ($offset === null) {
+            // $pattern[] = $stitch append syntax (PHP passes null here;
+            // using it as an array offset is deprecated and overwrites).
+            $this->stitches[] = $stitch;
+            return;
+        }
+        if (!is_int($offset)) {
+            throw new OutOfBoundsException("EmbPattern stitch index must be int, null (append), or metadata string");
+        }
+        $idx = $this->normalizeStitchOffset($offset);
+        if ($idx < 0 || $idx > count($this->stitches)) {
+            throw new OutOfBoundsException("EmbPattern stitch index {$offset} out of range");
+        }
+        if ($idx === count($this->stitches)) {
+            $this->stitches[] = $stitch;
+        } else {
+            $this->stitches[$idx] = $stitch;
+        }
     }
 
     public function offsetUnset(mixed $offset): void
@@ -142,8 +178,14 @@ final class EmbPattern implements ArrayAccess, Countable, IteratorAggregate
             unset($this->extras[$offset]);
             return;
         }
-        unset($this->stitches[$offset]);
-        $this->stitches = array_values($this->stitches);
+        if (!is_int($offset)) {
+            throw new OutOfBoundsException("EmbPattern stitch index must be int or metadata string");
+        }
+        $idx = $this->normalizeStitchOffset($offset);
+        if ($idx < 0 || $idx >= count($this->stitches)) {
+            throw new OutOfBoundsException("EmbPattern stitch index {$offset} out of range");
+        }
+        array_splice($this->stitches, $idx, 1);
     }
 
     /** @param mixed $value */

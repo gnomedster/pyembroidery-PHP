@@ -39,14 +39,25 @@ final class PesWriter
         if ($settings !== null) {
             $version = $settings["pes version"] ?? self::VERSION_1; // deprecated, use "version".
             $version = $settings["version"] ?? $version;
-            $truncated = $settings["truncated"] ?? false;
+            $truncated = (bool) ($settings["truncated"] ?? false);
             if (is_string($version)) {
                 if (str_ends_with($version, "t")) {
                     $truncated = true;
-                    $version = (float) substr($version, 0, -1);
+                    $version = substr($version, 0, -1);
+                }
+                if (!is_numeric($version)) {
+                    throw new \InvalidArgumentException("Unsupported PES version '{$version}'. Use 1, 6, 1t or 6t");
                 }
             }
+            if (!is_int($version) && !is_float($version) && !is_string($version)) {
+                throw new \InvalidArgumentException("Unsupported PES version type " . get_debug_type($version));
+            }
             $version = (float) $version;
+        }
+        if ($version != self::VERSION_1 && $version != self::VERSION_6) {
+            // Upstream silently writes a 0-byte file for versions other
+            // than 1/6; fail loudly instead.
+            throw new \InvalidArgumentException("Unsupported PES version {$version}. Use 1, 6, 1t or 6t");
         }
         if ($truncated) {
             if ($version == self::VERSION_1) {
@@ -268,10 +279,9 @@ final class PesWriter
             return;
         }
         $string = (string) $string;
-        if (mb_strlen($string) > 255) {
-            $string = mb_substr($string, 0, 255);
-        }
-        WriteHelper::writeInt8($f, mb_strlen($string));
+        // Length prefix and cap are BYTE counts (reader reads bytes).
+        $string = WriteHelper::truncateUtf8Bytes($string, 255);
+        WriteHelper::writeInt8($f, strlen($string));
         WriteHelper::writeStringUtf8($f, $string);
     }
 
@@ -283,8 +293,8 @@ final class PesWriter
             return;
         }
         $string = (string) $string;
-        WriteHelper::writeInt16le($f, mb_strlen($string));
-        // 16 refers to the size write not the string encoding.
+        WriteHelper::writeInt16le($f, strlen($string));
+        // 16 refers to the size write not the string encoding. Byte length.
         WriteHelper::writeStringUtf8($f, $string);
     }
 

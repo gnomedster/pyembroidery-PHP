@@ -54,7 +54,9 @@ final class InbReader
      */
     public static function read($f, EmbPattern $out, ?array $settings = null): void
     {
-        fseek($f, 0x2000, SEEK_SET);
+        $base = ftell($f);
+        $base = $base === false ? 0 : $base;
+        fseek($f, $base + 0x2000, SEEK_SET);
         self::readInbStitches($f, $out);
     }
 }

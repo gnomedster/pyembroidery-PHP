@@ -85,6 +85,8 @@ final class JefReader
      */
     public static function read($f, EmbPattern $out, ?array $settings = null): void
     {
+        $base = ftell($f);
+        $base = $base === false ? 0 : $base;
         $jefThreads = EmbThreadJef::getThreadSet();
         $stitchOffset = ReadHelper::readInt32le($f);
         fseek($f, 20, SEEK_CUR);
@@ -92,7 +94,14 @@ final class JefReader
         fseek($f, 88, SEEK_CUR);
 
         for ($i = 0; $i < $countColors; $i++) {
-            $index = abs(ReadHelper::readInt32le($f) ?? 0);
+            $rawIndex = ReadHelper::readInt32le($f);
+            if ($rawIndex === null) {
+                // Truncated/corrupt colour table: stop instead of
+                // inventing colour 0 forever (a crafted count field
+                // otherwise loops for minutes allocating gigabytes).
+                break;
+            }
+            $index = abs($rawIndex);
             if ($index === 0) {
                 // Patch: If we have color 0. Go ahead and set that to None.
                 $out->threadlist[] = null;
@@ -101,7 +110,7 @@ final class JefReader
             }
         }
 
-        fseek($f, $stitchOffset ?? 0, SEEK_SET);
+        fseek($f, $base + ($stitchOffset ?? 0), SEEK_SET);
         self::readJefStitches($f, $out, $settings);
     }
 }

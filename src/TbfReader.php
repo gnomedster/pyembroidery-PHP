@@ -15,17 +15,19 @@ final class TbfReader
      */
     public static function read($f, EmbPattern $out, ?array $settings = null): void
     {
-        fseek($f, 0x83, SEEK_SET);
+        $base = ftell($f);
+        $base = $base === false ? 0 : $base;
+        fseek($f, $base + 0x83, SEEK_SET);
         $name = trim(ReadHelper::readString8($f, 0x10) ?? '');
         $out->metadata("name", $name);
-        fseek($f, 0x10A, SEEK_SET);
+        fseek($f, $base + 0x10A, SEEK_SET);
         $threadOrderBytes = ReadHelper::readBytes($f, 0x100);
         /** @var list<int> $threadOrder */
         $threadOrder = [];
         for ($i = 0; $i < strlen($threadOrderBytes); $i++) {
             $threadOrder[] = ord($threadOrderBytes[$i]);
         }
-        fseek($f, 0x20E, SEEK_SET);
+        fseek($f, $base + 0x20E, SEEK_SET);
         while (true) {
             if (ReadHelper::readInt8($f) === 0x45) {
                 $thread = new EmbThread();
@@ -36,7 +38,7 @@ final class TbfReader
                 break;
             }
         }
-        fseek($f, 0x600, SEEK_SET);
+        fseek($f, $base + 0x600, SEEK_SET);
 
         $needle = 0;
         while (true) {
