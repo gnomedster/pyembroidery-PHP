@@ -24,7 +24,7 @@ final class PmvWriter
         $minY = 200000000;
         $pointCount = 0;
         foreach ($pattern->stitches as $stitch) {
-            $data = $stitch->command;
+            $data = $stitch->command & EmbConstant::COMMAND_MASK;
             $x = $stitch->x;
             $y = -$stitch->y;
             if ($data === EmbConstant::STITCH || $data === EmbConstant::JUMP) {

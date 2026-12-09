@@ -95,7 +95,7 @@ T::test('supported formats catalog shape', function () {
     foreach (EmbPattern::supportedFormats() as $f) {
         T::ok(isset($f["extensions"], $f["extension"], $f["description"], $f["category"]), "format {$f["extension"]} has catalog keys");
     }
-    T::same(50, count(EmbPattern::supportedFormats()), '50 registry entries');
+    T::same(51, count(EmbPattern::supportedFormats()), '51 registry entries (50 upstream + art)');
 });
 
 T::test('pes writes stops (upstream test_pes_writes_stop)', function () {
@@ -186,9 +186,7 @@ T::test('interpolate trims and get_pattern_interpolate_trim', function () {
 T::test('embcompress compress/expand round trip', function () {
     $data = str_repeat("Hello, embroidery! ", 20);
     $expanded = \PyEmbroidery\EmbCompress::expand(\PyEmbroidery\EmbCompress::compress($data), strlen($data));
-    // Upstream compress() is a stub header+raw; expand() of it is not
-    // guaranteed identity in general, but for this fixture the HUS
-    // reader path is covered by fixtures. Just assert no crash and
-    // string type here; exact expand behaviour is oracle-verified.
-    T::ok(is_string($expanded), 'expand returns string without crashing');
+    // compress() is a real encoder now (upstream's was a stub whose
+    // output did not round-trip through its own expand()).
+    T::same($data, $expanded, 'compress/expand round-trips exactly');
 });

@@ -34,7 +34,10 @@ final class PecReader
         fseek($f, 3, SEEK_CUR); // LA:
         $label = ReadHelper::readString8($f, 16); // Label
         if ($label !== null) {
-            $out->metadata("Name", trim($label)); // NOTE: upstream capital-N "Name" for PEC
+            // Lowercase "name" (canonical everywhere else, e.g. DST/PES
+            // writers). Upstream uses "Name" here, which silently loses
+            // the design name on PEC -> PES/DST conversion.
+            $out->metadata("name", trim($label));
         }
         fseek($f, 0xF, SEEK_CUR); // Dunno, spaces then 0xFF 0x00
         $pecGraphicByteStride = ReadHelper::readInt8($f) ?? 6;

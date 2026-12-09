@@ -147,7 +147,7 @@ final class PecWriter
         foreach ($pattern->getAsColorblocks() as [$block]) {
             $stitches = [];
             foreach ($block as $s) {
-                if ($s->command === EmbConstant::STITCH) { // raw equality, as upstream
+                if (($s->command & EmbConstant::COMMAND_MASK) === EmbConstant::STITCH) {
                     $stitches[] = $s;
                 }
             }

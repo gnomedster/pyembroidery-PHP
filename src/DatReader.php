@@ -5,12 +5,14 @@ declare(strict_types=1);
 namespace PyEmbroidery;
 
 /**
- * Port of pyembroidery/DatReader.py - dual Barudan/Sunstar .dat detection.
+ * Reader for dual Barudan/Sunstar .dat files.
  *
- * NOTE: upstream Barudan branch calls `out.needle_out(needle)` for
- * needle commands 0x09-0x17, but EmbPattern has no such method in
- * Python either (AttributeError there). That call is preserved here
- * literally so behaviour (a hard error on those records) matches.
+ * Based on upstream pyembroidery/DatReader.py, with one deliberate fix:
+ * upstream calls the non-existent `out.needle_out(needle)` for Barudan
+ * needle commands 0x09-0x17 (AttributeError in Python, i.e. every
+ * Barudan file with needle changes crashes). We emit a proper
+ * NEEDLE_SET via needleChange(), like U01Reader does for the identical
+ * Barudan encoding.
  */
 final class DatReader
 {
@@ -107,7 +109,7 @@ final class DatReader
             if ($command >= 0x09 && $command <= 0x17) {
                 // C01 - C14
                 $needle = $command - 0x08;
-                $out->needleOut($needle); // upstream bug: no such method (see class docblock)
+                $out->needleChange($needle);
                 if ($dx != 0 || $dy != 0) {
                     $out->move($dx, $dy);
                 }

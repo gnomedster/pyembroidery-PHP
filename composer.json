@@ -7,7 +7,7 @@
         "php": ">=8.5"
     },
     "suggest": {
-        "ext-zlib": "Required for PNG writing",
+        "ext-zlib": "Required for PNG writing and ART Contents decompression",
         "ext-mbstring": "Used for UTF-16 string handling in PES files"
     },
     "autoload": {

@@ -23,8 +23,10 @@ final class PecGraphics
      */
     public static function create(int $width, int $height): array
     {
-        $width = intdiv($width, 8);
-        return array_fill(0, $width * $height, 0x00);
+        // Bytes per row; ceil so partial bytes are not silently dropped
+        // (upstream's float division raised TypeError in Python 3).
+        $stride = intdiv($width + 7, 8);
+        return array_fill(0, $stride * $height, 0x00);
     }
 
     /**
@@ -113,15 +115,19 @@ final class PecGraphics
     }
 
     /**
-     * NOTE: upstream clear() is a no-op bug (`for b in graphic: b = 0`
-     * rebinds a local). Preserved for behavioural parity.
+     * Clears the graphic in place (every byte zeroed).
+     *
+     * Upstream's clear() is a no-op (`for b in graphic: b = 0` rebinds
+     * a local in Python); we actually clear, by reference like
+     * draw()/drawScaled().
      *
      * @param list<int> $graphic
      */
-    public static function clear(array $graphic): void
+    public static function clear(array &$graphic): void
     {
-        foreach ($graphic as $b) {
-            $b = 0; // no-op, as upstream
+        $n = count($graphic);
+        for ($i = 0; $i < $n; $i++) {
+            $graphic[$i] = 0;
         }
     }
 

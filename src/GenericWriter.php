@@ -109,6 +109,11 @@ class GenericWriter
 
     protected int $commandIndex = 0;
 
+    /** @var array<int, true> stitch indexes that open a block (for stitch_first) */
+    protected array $firstStitchIndices = [];
+    /** @var array<int, true> stitch indexes that close a block (for stitch_last) */
+    protected array $lastStitchIndices = [];
+
     /**
      * @param resource $f
      * @param array<string, mixed>|null $settings
@@ -677,6 +682,68 @@ class GenericWriter
         }
     }
 
+    /**
+     * Precomputes which STITCH indexes are first/last in their block,
+     * mirroring the open/close rules in writeOut(): blocks open on
+     * SEQUIN_MODE/SEQUIN_EJECT/STITCH/JUMP/STOP/SLOW/FAST/END and close
+     * after TRIM/COLOR_CHANGE/END segments. Only segment-bearing
+     * commands participate, exactly as in the main loop.
+     */
+    protected function computeFirstLastStitchIndices(): void
+    {
+        $this->firstStitchIndices = [];
+        $this->lastStitchIndices = [];
+        if ($this->stitchFirst === null && $this->stitchLast === null) {
+            return;
+        }
+        $blockOpening = [
+            EmbConstant::SEQUIN_MODE => true,
+            EmbConstant::SEQUIN_EJECT => true,
+            EmbConstant::STITCH => true,
+            EmbConstant::JUMP => true,
+            EmbConstant::STOP => true,
+            EmbConstant::SLOW => true,
+            EmbConstant::FAST => true,
+            EmbConstant::END => true,
+        ];
+        $blockClosing = [
+            EmbConstant::TRIM => true,
+            EmbConstant::COLOR_CHANGE => true,
+            EmbConstant::END => true,
+        ];
+
+        $blockEstablished = false;
+        $lastStitchInBlock = null;
+        foreach ($this->pattern->stitches as $index => $stitch) {
+            $cmd = $stitch->command & EmbConstant::COMMAND_MASK;
+            $segment = $this->getWriteSegment($cmd);
+            $present = $segment !== null
+                || ($cmd === EmbConstant::STITCH && ($this->stitchFirst !== null || $this->stitchLast !== null));
+            if (!$present) {
+                continue;
+            }
+            if ($cmd === EmbConstant::STITCH && !$blockEstablished) {
+                $this->firstStitchIndices[$index] = true;
+            }
+            if (isset($blockOpening[$cmd])) {
+                $blockEstablished = true;
+            }
+            if ($cmd === EmbConstant::STITCH) {
+                $lastStitchInBlock = $index;
+            }
+            if (isset($blockClosing[$cmd])) {
+                if ($lastStitchInBlock !== null) {
+                    $this->lastStitchIndices[$lastStitchInBlock] = true;
+                    $lastStitchInBlock = null;
+                }
+                $blockEstablished = false;
+            }
+        }
+        if ($lastStitchInBlock !== null) {
+            $this->lastStitchIndices[$lastStitchInBlock] = true;
+        }
+    }
+
     public function writeOut(): void
     {
         // DOCUMENT STATISTICS
@@ -684,15 +751,15 @@ class GenericWriter
 
         $this->openPattern();
         if ($this->metadataEntry !== null) {
-            foreach ($this->pattern->extras as $i => $key) {
-                // enumerate keys with index
-                $value = $this->pattern->extras[$key];
+            $metadataIndex = 0;
+            foreach ($this->pattern->extras as $key => $value) {
                 $this->formatDictionary = [...$this->formatDictionary, ...[
-                    "metadata_index" => $i,
+                    "metadata_index" => $metadataIndex,
                     "metadata_key" => (string) $key,
-                    "metadata_value" => PyStr::format($value),
+                    "metadata_value" => is_array($value) ? (string) json_encode($value) : PyStr::format($value),
                 ]];
                 $this->writeTemplate($this->metadataEntry);
+                $metadataIndex++;
             }
         }
 
@@ -714,10 +781,22 @@ class GenericWriter
                 $this->writeTemplate($this->threadEntry);
             }
         }
+        $this->computeFirstLastStitchIndices();
         $total = count($this->pattern->stitches);
         for ($this->commandIndex = 0; $this->commandIndex < $total; $this->commandIndex++) {
             $this->updateCommand();
             $writeSegment = $this->getWriteSegment($this->cmd);
+            if ($this->cmd === EmbConstant::STITCH) {
+                // stitch_first overrides stitch for the first stitch in a
+                // block; stitch_last overrides for the last stitch in a
+                // block. (Documented upstream, but never implemented
+                // there; first takes precedence for a 1-stitch block.)
+                if (isset($this->firstStitchIndices[$this->commandIndex]) && $this->stitchFirst !== null) {
+                    $writeSegment = $this->stitchFirst;
+                } elseif (isset($this->lastStitchIndices[$this->commandIndex]) && $this->stitchLast !== null) {
+                    $writeSegment = $this->stitchLast;
+                }
+            }
 
             // MAIN CODE, there is something to write.
             if ($writeSegment !== null) {

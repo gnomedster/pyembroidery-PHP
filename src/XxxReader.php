@@ -61,8 +61,10 @@ final class XxxReader
             } elseif ($b2 === 0x18) {
                 break; // End
             }
-            // Uncaught control bytes fall through the loop in upstream
-            // (implicit continue to next record read).
+            // Uncaught control code: stop. (Upstream falls through and
+            // re-reads the next bytes as a fresh record, desyncing the
+            // stream; every other reader breaks on uncaught controls.)
+            break;
         }
         $out->end();
         fseek($f, 2, SEEK_CUR);

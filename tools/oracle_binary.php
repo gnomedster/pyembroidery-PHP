@@ -47,6 +47,9 @@ foreach ($patterns as $name => $maker) {
     PyEmbroidery::write($p, "{$outdir}/{$name}.inf");
     PyEmbroidery::writePng($p, "{$outdir}/{$name}.png");
     PyEmbroidery::writePng($p, "{$outdir}/{$name}_guides.png", ["background" => 0xFFFFFF, "linewidth" => 2, "guides" => true]);
+    // HUS has no upstream writer; generate PHP-side only and verify by
+    // reading it back with the Python HusReader.
+    PyEmbroidery::writeHus($p, "{$outdir}/{$name}.hus");
 }
 
 $p = PatternForTests::getBigPattern();

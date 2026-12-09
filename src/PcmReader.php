@@ -44,7 +44,8 @@ final class PcmReader
         }
         for ($i = 0; $i < $colors; $i++) {
             $colorIndex = ReadHelper::readInt16be($f) ?? 0;
-            $thread = $pcmThreads[$colorIndex];
+            // Wrap out-of-range chart indexes (upstream IndexErrors).
+            $thread = $pcmThreads[$colorIndex % count($pcmThreads)];
             $out->addThread($thread);
         }
 

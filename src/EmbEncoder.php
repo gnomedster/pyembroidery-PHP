@@ -208,7 +208,11 @@ class EmbEncoder
             }
             unset($current);
         }
-        // TODO: account for contingency where threadset repeats threads without explicit values set within the commands.
+        // Repeated threads without explicit values in the commands are
+        // handled by the sequential assignment below: each change
+        // sequence entry without a thread index takes the next
+        // threadlist index, so repeats in the threadlist stay distinct
+        // entries in the output threadlist.
 
         $needleLimit = $this->needleCount;
         $threadIndex = 0;
@@ -455,7 +459,7 @@ class EmbEncoder
         $source = $this->sourcePattern->stitches;
         $n = count($source);
         for ($pos = $this->position; $pos < $n; $pos++) {
-            $flags = $source[$pos]->command; // raw, as upstream
+            $flags = $source[$pos]->command & EmbConstant::COMMAND_MASK;
             if ($flags === EmbConstant::STITCH) {
                 return true;
             } elseif ($flags === EmbConstant::NEEDLE_AT) {
@@ -529,7 +533,7 @@ class EmbEncoder
             }
             if ($idx >= 0 && $idx < count($stitches)) {
                 $b = $this->matrix->pointInMatrixSpace($stitches[$idx]);
-                $flags = $b[2];
+                $flags = $b[2] & EmbConstant::COMMAND_MASK;
                 if (
                     $flags === EmbConstant::STITCH
                     || $flags === EmbConstant::NEEDLE_AT
@@ -550,7 +554,7 @@ class EmbEncoder
             $idx = $this->position + 1;
             if ($idx < count($stitches)) {
                 $b = $this->matrix->pointInMatrixSpace($stitches[$idx]);
-                $flags = $b[2];
+                $flags = $b[2] & EmbConstant::COMMAND_MASK;
                 if (
                     $flags === EmbConstant::STITCH
                     || $flags === EmbConstant::NEEDLE_AT

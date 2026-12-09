@@ -115,6 +115,18 @@ final class PyEmbroidery
         return EmbPattern::readTbf($f, $settings, $pattern);
     }
 
+    /** @param string|resource $f @param array<string, mixed>|null $settings */
+    public static function readHus(mixed $f, ?array $settings = null, ?EmbPattern $pattern = null): ?EmbPattern
+    {
+        return EmbPattern::readHus($f, $settings, $pattern);
+    }
+
+    /** @param string|resource $f @param array<string, mixed>|null $settings */
+    public static function readArt(mixed $f, ?array $settings = null, ?EmbPattern $pattern = null): ?EmbPattern
+    {
+        return EmbPattern::readArt($f, $settings, $pattern);
+    }
+
     /** @param array<string, mixed>|null $settings */
     public static function read(string $filename, ?array $settings = null, ?EmbPattern $pattern = null): ?EmbPattern
     {
@@ -241,6 +253,12 @@ final class PyEmbroidery
     public static function writeInf(EmbPattern $pattern, mixed $stream, ?array $settings = null): void
     {
         EmbPattern::writeInf($pattern, $stream, $settings);
+    }
+
+    /** @param string|resource $stream @param array<string, mixed>|null $settings */
+    public static function writeHus(EmbPattern $pattern, mixed $stream, ?array $settings = null): void
+    {
+        EmbPattern::writeHus($pattern, $stream, $settings);
     }
 
     /** @param array<string, mixed>|null $settings */

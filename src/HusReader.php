@@ -35,7 +35,10 @@ final class HusReader
         $husThreadSet = EmbThreadHus::getThreadSet();
         for ($i = 0; $i < $numberOfColors; $i++) {
             $index = ReadHelper::readInt16le($f) ?? 0;
-            $out->addThread($husThreadSet[$index]);
+            // Modulo like the SEW/JEF readers: a corrupt/out-of-range
+            // chart index wraps instead of crashing (upstream raises
+            // IndexError here).
+            $out->addThread($husThreadSet[$index % count($husThreadSet)]);
         }
         fseek($f, $commandOffset, SEEK_SET);
         $commandCompressed = ReadHelper::readBytes($f, $xOffset - $commandOffset);

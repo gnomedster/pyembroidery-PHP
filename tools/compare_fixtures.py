@@ -22,6 +22,12 @@ for name in sorted(py_data):
     if b is None:
         failures.append(f"{name}: missing in php dump")
         continue
+    if name.endswith(".art"):
+        # Upstream has no ART reader at all (returned None); the PHP
+        # reader is an intentional extension, verified by PHP tests.
+        if "error" in a and "error" not in b:
+            print(f"{name}: upstream has no ART reader (expected); PHP reads it")
+            continue
     if "error" in a or "error" in b:
         if ("error" in a) != ("error" in b):
             failures.append(f"{name}: error mismatch py={a.get('error')} php={b.get('error')}")

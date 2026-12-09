@@ -16,6 +16,7 @@ fixtures/** binary
 *.tbf binary
 *.pmv binary
 *.hus binary
+*.art binary
 *.sew binary
 *.shv binary
 *.png binary

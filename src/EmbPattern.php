@@ -380,11 +380,18 @@ final class EmbPattern implements ArrayAccess, Countable, IteratorAggregate
         return count($this->threadlist);
     }
 
+    /**
+     * Deterministic filler thread for missing threadlist entries.
+     *
+     * Upstream invents a *random* colour here, which makes any output
+     * file depending on it byte-nondeterministic between runs. We use
+     * black instead, so encoding is reproducible. (The name is kept
+     * for API compatibility with upstream's get_random_thread().)
+     */
     public static function getRandomThread(): EmbThread
     {
-        $thread = new EmbThread();
-        $thread->set("random");
-        $thread->description = "Random";
+        $thread = new EmbThread(0x000000);
+        $thread->description = "Filler";
         return $thread;
     }
 
@@ -520,11 +527,13 @@ final class EmbPattern implements ArrayAccess, Countable, IteratorAggregate
         }
     }
 
-    /** @return list<EmbThread> */
+    /** @return list<EmbThread> unique threads in first-seen order */
     public function getUniqueThreadlist(): array
     {
-        // Upstream returns set(self.threadlist); preserve CPython set order.
-        return PythonSet::uniqueThreadsInSetOrder($this->threadlist);
+        // Upstream returns set(self.threadlist), whose CPython hash-table
+        // order is implementation-defined. First-seen order is stable,
+        // documented, and reproducible across runtimes.
+        return EmbThread::uniqueThreadlist($this->threadlist);
     }
 
     /** @return list<EmbThread> */
@@ -725,9 +734,10 @@ final class EmbPattern implements ArrayAccess, Countable, IteratorAggregate
             $dy ??= 0;
             $this->addCommand(EmbConstant::MATRIX_TRANSLATE, $dx, $dy);
         }
-        // NOTE: upstream tests `sx is not None or sx is not None` (sy on its
-        // own does not trigger scaling); preserved deliberately.
-        if ($sx !== null) {
+        // Upstream tests `sx is not None or sx is not None` (typo), so a
+        // sy-only scale was silently dropped. Fixed: either triggers it,
+        // the missing axis mirrors the given one.
+        if ($sx !== null || $sy !== null) {
             if ($sx === null) {
                 $sx = $sy;
             }
@@ -1037,14 +1047,16 @@ final class EmbPattern implements ArrayAccess, Countable, IteratorAggregate
             } elseif ($command === EmbConstant::COLOR_CHANGE || $command === EmbConstant::NEEDLE_SET || $command === EmbConstant::TRIM) {
                 $trimmed = true;
             }
-            if ($trimmed || $stitch->command !== EmbConstant::JUMP) {
+            if ($trimmed || $command !== EmbConstant::JUMP) {
                 $newPattern->addStitchAbsolute($stitch->command, $stitch->x, $stitch->y);
                 continue;
             }
             while ($i < $ie && $command === EmbConstant::JUMP) {
                 $i++;
                 $stitch = $this->stitches[$i];
-                $command = $stitch->command; // raw in upstream after first iteration
+                // Masked (upstream reads the raw packed value here, so a
+                // JUMP carrying thread/needle bits ended the run early).
+                $command = $stitch->command & EmbConstant::COMMAND_MASK;
                 $count++;
             }
             if ($command !== EmbConstant::JUMP) {
@@ -1063,8 +1075,9 @@ final class EmbPattern implements ArrayAccess, Countable, IteratorAggregate
     }
 
     /**
-     * Returns a pattern with all multiple jumps merged.
-     * NOTE: upstream never resets its stitch_break flag; replicated faithfully.
+     * Returns a pattern with each run of jumps merged into a single
+     * STITCH_BREAK. (Upstream never resets its break flag, so only the
+     * first jump run in the pattern survived; fixed here.)
      */
     public function getPatternMergeJumps(): self
     {
@@ -1084,6 +1097,7 @@ final class EmbPattern implements ArrayAccess, Countable, IteratorAggregate
                 $stitchBreak = true;
                 continue;
             }
+            $stitchBreak = false; // reset: next jump run gets its own STITCH_BREAK
             $newPattern->addStitchAbsolute($stitch->command, $stitch->x, $stitch->y);
         }
         $newPattern->threadlist = [...$newPattern->threadlist, ...$this->threadlist];
@@ -1185,7 +1199,8 @@ final class EmbPattern implements ArrayAccess, Countable, IteratorAggregate
             ["description" => "PNG Format, Portable Network Graphics", "extension" => "png", "extensions" => ["png"], "mimetype" => "image/png", "category" => "image", "writer" => PngWriter::class, "write_options" => ["background" => [0x000000, 0xFFFFFF], "linewidth" => [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]]],
             ["description" => "txt Format, Text File", "extension" => "txt", "extensions" => ["txt"], "mimetype" => "text/plain", "category" => "debug", "writer" => TxtWriter::class, "versions" => ["default", "embroidermodder"]],
             ["description" => "gcode Format, Text File", "extension" => "gcode", "extensions" => ["gcode", "g-code", "ngc", "nc", ".g"], "mimetype" => "text/plain", "category" => "embroidery", "reader" => GcodeReader::class, "writer" => GcodeWriter::class, "write_options" => ["stitch_z_travel" => [5.0, 10.0]]],
-            ["description" => "Husqvarna Embroidery Format", "extension" => "hus", "extensions" => ["hus"], "mimetype" => "application/x-hus", "category" => "embroidery", "reader" => HusReader::class],
+            ["description" => "Husqvarna Embroidery Format", "extension" => "hus", "extensions" => ["hus"], "mimetype" => "application/x-hus", "category" => "embroidery", "reader" => HusReader::class, "writer" => HusWriter::class],
+            ["description" => "Bernina Embroidery Format", "extension" => "art", "extensions" => ["art", "art42", "art50", "art60", "art70", "art80", "art90"], "mimetype" => "application/x-art", "category" => "embroidery", "reader" => ArtReader::class],
             ["description" => "Edr Color Format", "extension" => "edr", "extensions" => ["edr"], "mimetype" => "application/x-edr", "category" => "color", "reader" => EdrReader::class, "writer" => EdrWriter::class],
             ["description" => "Col Color Format", "extension" => "col", "extensions" => ["col"], "mimetype" => "application/x-col", "category" => "color", "reader" => ColReader::class, "writer" => ColWriter::class],
             ["description" => "Inf Color Format", "extension" => "inf", "extensions" => ["inf"], "mimetype" => "application/x-inf", "category" => "color", "reader" => InfReader::class, "writer" => InfWriter::class],
@@ -1289,8 +1304,41 @@ final class EmbPattern implements ArrayAccess, Countable, IteratorAggregate
         return self::readEmbroidery(TbfReader::class, $f, $settings, $pattern);
     }
 
+    public static function readHus(mixed $f, ?array $settings = null, ?self $pattern = null): ?self
+    {
+        return self::readEmbroidery(HusReader::class, $f, $settings, $pattern);
+    }
+
+    public static function readArt(mixed $f, ?array $settings = null, ?self $pattern = null): ?self
+    {
+        return self::readEmbroidery(ArtReader::class, $f, $settings, $pattern);
+    }
+
     /**
-     * Reads by filename extension (primary extension only, like upstream).
+     * Whether $extension matches a registry entry's primary extension
+     * or any of its declared aliases (e.g. u00/u02 for u01, e01 for exy,
+     * nc/g-code for gcode, art80 for art). Upstream dispatch only ever
+     * matched the primary extension, so alias files silently returned
+     * null; matching aliases is the documented registry behaviour.
+     *
+     * @param array<string, mixed> $fileType
+     */
+    public static function extensionMatches(array $fileType, string $extension): bool
+    {
+        $extension = ltrim(strtolower($extension), '.');
+        if (ltrim(strtolower((string) $fileType["extension"]), '.') === $extension) {
+            return true;
+        }
+        foreach (($fileType["extensions"] ?? []) as $alias) {
+            if (ltrim(strtolower((string) $alias), '.') === $extension) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Reads by filename extension (primary extension or declared alias).
      *
      * @param array<string, mixed>|null $settings
      */
@@ -1298,7 +1346,7 @@ final class EmbPattern implements ArrayAccess, Countable, IteratorAggregate
     {
         $extension = strtolower(self::getExtensionByFilename($filename));
         foreach (self::supportedFormats() as $fileType) {
-            if ($fileType["extension"] !== $extension) {
+            if (!self::extensionMatches($fileType, $extension)) {
                 continue;
             }
             $reader = $fileType["reader"] ?? null;
@@ -1532,23 +1580,27 @@ final class EmbPattern implements ArrayAccess, Countable, IteratorAggregate
         self::writeEmbroidery(InfWriter::class, $pattern, $stream, $settings);
     }
 
+    /** @param string|resource $stream @param array<string, mixed>|null $settings */
+    public static function writeHus(self $pattern, mixed $stream, ?array $settings = null): void
+    {
+        self::writeEmbroidery(HusWriter::class, $pattern, $stream, $settings);
+    }
+
     /** @param array<string, mixed>|null $settings */
     public static function staticWrite(self $pattern, string $filename, ?array $settings = null): void
     {
         $extension = strtolower(self::getExtensionByFilename($filename));
-        $supportedExtensions = [];
+        $matched = null;
         foreach (self::supportedFormats() as $fileType) {
-            $supportedExtensions[] = $fileType["extension"];
+            if (self::extensionMatches($fileType, $extension)) {
+                $matched = $fileType;
+                break;
+            }
         }
-        if (!in_array($extension, $supportedExtensions, true)) {
+        if ($matched === null) {
             throw new RuntimeException("File extension '{$extension}' is not supported for writing");
         }
-        $extLookup = [];
-        foreach (self::supportedFormats() as $fileType) {
-            $extLookup[$fileType["extension"]] = $fileType;
-        }
-        $fileType = $extLookup[$extension];
-        $writer = $fileType["writer"] ?? null;
+        $writer = $matched["writer"] ?? null;
         if ($writer === null) {
             throw new RuntimeException("Format '{$extension}' does not support writing");
         }

@@ -68,7 +68,10 @@ final class JpxReader
             if ($colorIndex === null) {
                 break;
             }
-            $out->addThread(["color" => "random", "name" => "JPX index " . $colorIndex]);
+            // Deterministic placeholder: the JPX colour index has no
+            // published palette, so upstream invents a *random* colour
+            // per read. We keep the index as the description on black.
+            $out->addThread(["color" => 0x000000, "name" => "JPX index " . $colorIndex]);
         }
         fseek($f, $stitchStartPosition, SEEK_SET);
         self::readJpxStitches($f, $out);

@@ -3,14 +3,16 @@
 A native **PHP 8.5+** port of [pyembroidery](https://github.com/EmbroidePy/pyembroidery)
 (MIT), the library for reading and writing embroidery files. This port was
 produced file-by-file from upstream `main` at commit `c16d1b4` (pyembroidery
-1.5.1) and is verified byte-for-byte against the Python implementation for
-every writable format (see [Verification](#verification)).
+1.5.1), then improved: known upstream bugs are fixed rather than replicated,
+and missing/stub functionality is implemented (see
+[Fixes and extensions over upstream](#fixes-and-extensions-over-upstream)).
 
 - Standalone `EmbPattern` model: absolute `[x, y, command]` stitches in
   1/10 mm units (+y down), a threadlist, and a metadata extras dict.
-- Readers and writers for **50 registered formats** (47 readers, 19 writers),
+- Readers and writers for **51 registered formats** (48 readers, 20 writers),
   including the mandated PES, DST, EXP, JEF and VP3, plus U01, PEC, XXX, TBF,
-  PMV, G-code, CSV, JSON, SVG, PNG, TXT and the COL/EDR/INF colour formats.
+  PMV, HUS, ART (read), G-code, CSV, JSON, SVG, PNG, TXT and the
+  COL/EDR/INF colour formats.
 - The full middle-level encoder (thread-change sequencing, tie-on/tie-off,
   long-stitch and sequin contingencies, inline matrix commands).
 - No runtime dependencies beyond PHP itself (no Composer packages required
@@ -91,16 +93,17 @@ keys (`trim_at`, `trims`, `trim_distance`, `clipping`, `date`, `background`,
 
 ## Formats
 
-Registry: `EmbPattern::supportedFormats()` (50 entries with descriptions,
-extensions, versions and options, mirroring upstream).
+Registry: `EmbPattern::supportedFormats()` (51 entries with descriptions,
+extensions, versions and options, mirroring upstream, plus `art`).
 
 - **Write:** pes (v1/v6/1t/6t), dst (default/extended), exp, jef, vp3, u01,
-  pec, xxx, tbf, pmv, col, edr, inf, csv (default/delta/full), json, txt,
+  pec, xxx, tbf, pmv, hus, col, edr, inf, csv (default/delta/full), json, txt,
   gcode, svg, png
 - **Read:** all of the above that have readers upstream (47), plus the
   long-tail machine formats 10o, 100, bro, dat (Barudan + Sunstar), dsb,
   dsz, emd, exy, fxy, gt, hus (via `EmbCompress`), inb, jpx, ksm, max, mit,
-  new, pcd, pcm, pcq, pcs, phb, phc, sew, shv, spx, stc, stx, tap, zhs, zxy.
+  new, pcd, pcm, pcq, pcs, phb, phc, sew, shv, spx, stc, stx, tap, zhs, zxy,
+  and art (Bernina, CFB container reader - see Fixes).
 
 ## Verification
 
@@ -108,7 +111,7 @@ This port is tested against the Python implementation, not just against
 itself:
 
 ```bash
-php tests/run.php    # 259 assertions: core, encoder, every writable format round-trip
+php tests/run.php    # 318 assertions: core, encoder, every writable format round-trip, upstream-bug regression tests
 ```
 
 Oracle tooling in `tools/` (requires a Python checkout of upstream):
@@ -136,33 +139,74 @@ python3 tools/compare_fixtures.py /tmp/fix_py.json /tmp/fix_php.json
 ```
 
 Current status: all oracle comparisons pass — normalized patterns identical,
-writable-format files byte-identical, all 32 synthetic read-only fixtures
-identical. Two upstream-inherent nondeterminisms to be aware of:
-
-- Patterns without enough threads get *random* filler threads in both
-  implementations (by design upstream), so bytes differ run-to-run there.
-- For very large PNGs the DEFLATE stream can differ between zlib builds
-  (Python's zlib vs PHP's) while the decoded pixels are identical.
+all 34 synthetic read-only fixtures identical, and writable-format files
+byte-identical **except** for the intentional improvements listed under
+[Fixes and extensions](#fixes-and-extensions-over-upstream) (PEC/PES palette
+bytes can differ by a chart-entry swap; `EmbCompress::compress()` output
+differs from upstream's stub bytes while remaining readable by upstream's
+own `expand()`; filler-thread colour/description). For very large PNGs the
+DEFLATE stream can differ between zlib builds (Python's zlib vs PHP's)
+while the decoded pixels are identical.
 
 Data tables (named colours, thread charts for JEF/PEC/SEW/SHV/HUS, PEC blank
 graphic, PNG glyphs) are generated from upstream by `tools/generate_data.py`
 — regenerate after bumping the pinned upstream commit rather than editing
 the generated files by hand.
 
-## Intentional deviations / preserved upstream quirks
+## Fixes and extensions over upstream
 
-- `pattern += x` → `$pattern->add($x)` (language limitation, see table).
-- `DatReader` Barudan needle records call the non-existent
-  `needle_out()` upstream (AttributeError in Python); preserved as a hard
-  error here.
-- Several upstream bugs are preserved deliberately for byte parity, e.g.
-  `getPatternMergeJumps()` never resets its break flag, `PecGraphics::clear()`
-  is a no-op, PES/PEC duplicate-colour→STOP interpolation, and
-  `buildUniquePalette()` iterates threads in **CPython `set()` order**
-  (reproduced exactly by `src/PythonSet.php` — this decides which chart
-  colour wins when two threads map to the same nearest chart entry).
-- `ArtReader` is an empty stub, exactly as upstream (its code is entirely
-  commented out upstream and it is not in the format registry).
+Upstream bugs are **fixed**, not replicated. Regression tests live in
+`tests/test_fixes.php`.
+
+- **DatReader**: Barudan needle records called the non-existent
+  `needle_out()` (crash in Python); now emits `needleChange()`.
+- **EmbCompress::compress()**: upstream is a stub (header + raw bytes)
+  whose output does not round-trip through its own `expand()`. Now a
+  real Huffman/LZ77 encoder producing streams that upstream's Python
+  `expand()` also decodes. Corrupt-stream guards added to the decoder
+  (clear exceptions instead of warnings/garbage).
+- **HusWriter** (new): upstream issue #80 - HUS was read-only. The
+  writer is the exact inverse of `HusReader` (verified readable by
+  Python's upstream `HusReader`).
+- **ArtReader** (new, working): upstream is a commented-out stub. Now a
+  pure-PHP MS-CFB reader (`CompoundFileReader`: regular + mini streams)
+  that extracts the `Contents` stream, unswizzles (`rol1(byte^0xD2)`),
+  inflates it losslessly into `extras['art_contents']` (base64;
+  `ArtReader::getContentsBytes()`), and extracts the DST-triplet stitch
+  section when present. Registered for `art` + numbered extensions
+  (`art42`…`art90`). The ART object model itself remains undocumented
+  upstream and is not decoded.
+- **GenericWriter**: `metadata_entry` loop fixed (it treated values as
+  keys); documented `stitch_first`/`stitch_last` templates implemented.
+- **EmbPattern**: `addPattern()` sy-only scale typo fixed (`sx or sx`);
+  `getPatternMergeJumps()` resets its break flag (was first-run-only);
+  raw-vs-masked command comparisons in `getPatternInterpolateTrim()`,
+  encoder lookahead/tie-on/tie-off, PEC graphics and PMV counting fixed.
+- **Determinism**: filler threads are black `Filler` instead of random;
+  `getUniqueThreadlist()`/`buildUniquePalette()` use documented
+  first-seen order instead of CPython `set()` hash order (PEC/PES chart
+  bytes may therefore differ from upstream by a swapped chart entry);
+  JPX placeholder threads are deterministic.
+- **PecGraphics**: `clear()` actually clears (by reference);
+  `create()` ceils the byte stride.
+- **PecReader**: design name stored under canonical `name` (was `Name`,
+  silently lost on conversion).
+- **Extension dispatch**: aliases declared in the registry now resolve
+  (`u00`/`u02`, `e00`…, `nc`, `art80`, …) on both read and write;
+  upstream matched only the primary extension.
+- **Robustness**: HUS/PCM chart indexes wrap modulo the chart instead
+  of crashing; XXX reader stops on uncaught controls instead of
+  desyncing; TBF CT0 writes double-digit needles as decimal (10-15 no
+  longer collapse to needle 1).
+
+Known remaining limitation: the PC-family readers (PCD/PCM/PCQ/PCS) are
+inherited from upstream's own unverified copies (the upstream maintainer
+notes the size/record layout was never validated against Wilcom-produced
+files, and no sample or legible spec is available to us), so they are
+best-effort. Everything else is fixture- or oracle-verified.
+
+One API deviation remains language-forced: `pattern += x` becomes
+`$pattern->add($x)` / `$pattern->plus($other)` (see table above).
 
 ## License
 

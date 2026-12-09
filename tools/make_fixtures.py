@@ -6,8 +6,10 @@ upstream reader and the PHP port; canonical pattern dumps must match.
 
 Usage: python3 tools/make_fixtures.py <upstream> <outdir>
 """
+import random
 import struct
 import sys
+import zlib
 from pathlib import Path
 
 upstream = Path(sys.argv[1])
@@ -381,6 +383,121 @@ zxy += bytes([0x02, 5, 0])     # move(5,0)
 zxy += bytes([0x20, 5, 3])     # needle_change(3)
 zxy += bytes([0x20, 0xFF, 0])  # end break
 fixtures["zxy.zxy"] = bytes(zxy)
+
+# --- ART fixtures: minimal CFB containers built from scratch ----------
+def _cfb_entry(name, typ, start, size, child=0xFFFFFFFF):
+    entry = bytearray(128)
+    nb = name.encode("utf-16le") + b"\x00\x00"
+    entry[0:len(nb)] = nb
+    struct.pack_into("<H", entry, 64, len(nb))
+    entry[66] = typ
+    entry[67] = 1
+    struct.pack_into("<I", entry, 68, 0xFFFFFFFF)
+    struct.pack_into("<I", entry, 72, 0xFFFFFFFF)
+    struct.pack_into("<I", entry, 76, child)
+    struct.pack_into("<I", entry, 116, start & 0xFFFFFFFF)
+    struct.pack_into("<Q", entry, 120, size)
+    return bytes(entry)
+
+
+def _cfb_header(first_dir, first_minifat, num_minifat):
+    h = bytearray(512)
+    h[0:8] = bytes.fromhex("d0cf11e0a1b11ae1")
+    struct.pack_into("<H", h, 24, 0x3E)
+    struct.pack_into("<H", h, 26, 3)
+    struct.pack_into("<H", h, 28, 0xFFFE)
+    struct.pack_into("<H", h, 30, 9)
+    struct.pack_into("<H", h, 32, 6)
+    struct.pack_into("<I", h, 44, 1)
+    struct.pack_into("<I", h, 48, first_dir)
+    struct.pack_into("<I", h, 56, 4096)
+    struct.pack_into("<I", h, 60, first_minifat)
+    struct.pack_into("<I", h, 64, num_minifat)
+    struct.pack_into("<I", h, 68, 0xFFFFFFFE)
+    struct.pack_into("<I", h, 72, 0)
+    for i in range(109):
+        struct.pack_into("<I", h, 76 + i * 4, 0xFFFFFFFF)
+    struct.pack_into("<I", h, 76, 0)  # DIFAT[0] = FAT sector 0
+    return bytes(h)
+
+
+def build_art_cfb(contents_encoded, mini):
+    END = 0xFFFFFFFE
+    FREE = 0xFFFFFFFF
+    if mini:
+        chunks = []
+        for i in range(0, len(contents_encoded), 64):
+            chunk = contents_encoded[i:i + 64]
+            chunks.append(chunk.ljust(64, b"\x00"))
+        container = b"".join(chunks)
+        cont_sectors = max(1, (len(container) + 511) // 512)
+        container = container.ljust(cont_sectors * 512, b"\x00")
+        fat = [FREE] * 128
+        fat[0] = 0xFFFFFFFD
+        fat[1] = END
+        fat[2] = END
+        for i in range(cont_sectors):
+            fat[3 + i] = (4 + i) if i < cont_sectors - 1 else END
+        minifat = [0xFFFF] * 256
+        for i in range(len(chunks)):
+            minifat[i] = (i + 1) if i < len(chunks) - 1 else 0xFFFE
+        dir_bytes = (
+            _cfb_entry("Root Entry", 5, 3, len(container), child=1)
+            + _cfb_entry("Contents", 2, 0, len(contents_encoded))
+        ).ljust(512, b"\x00")
+        header = _cfb_header(1, 2, 1)
+        sectors = [
+            struct.pack("<128I", *fat),
+            dir_bytes,
+            struct.pack("<256H", *minifat),
+            container,
+        ]
+        return header + b"".join(sectors)
+    chunks = [contents_encoded[i:i + 512] for i in range(0, len(contents_encoded), 512)]
+    fat = [FREE] * 128
+    fat[0] = 0xFFFFFFFD
+    fat[1] = END
+    for i in range(len(chunks)):
+        fat[2 + i] = (3 + i) if i < len(chunks) - 1 else END
+    dir_bytes = (
+        _cfb_entry("Root Entry", 5, END, 0, child=1)
+        + _cfb_entry("Contents", 2, 2, len(contents_encoded))
+    ).ljust(512, b"\x00")
+    header = _cfb_header(1, END, 0)
+    sectors = [struct.pack("<128I", *fat), dir_bytes] + [c.ljust(512, b"\x00") for c in chunks]
+    return header + b"".join(sectors)
+
+
+def swizzle_encrypt(data):
+    out = bytearray()
+    for b in data:
+        ror = ((b >> 1) | ((b & 1) << 7)) & 0xFF
+        out.append(ror ^ 0xD2)
+    return bytes(out)
+
+
+def art_records():
+    return (
+        encode_record(10, 20, STITCH)
+        + encode_record(0, 10, STITCH)
+        + encode_record(0, 0, COLOR_CHANGE)
+        + encode_record(-5, 0, STITCH)
+        + encode_record(10, 0, JUMP)
+        + encode_record(0, 0, END)
+    )
+
+
+art_prefix = b"Bernina design\x00Wilcom Contents\x00"
+inflated_mini = art_prefix + art_records()
+encoded_mini = swizzle_encrypt(u32le(len(inflated_mini)) + zlib.compress(inflated_mini))
+assert len(encoded_mini) < 4096
+fixtures["art_mini.art"] = build_art_cfb(encoded_mini, mini=True)
+
+inflated_regular = art_prefix + art_records() + random.Random(42).randbytes(6000)
+encoded_regular = swizzle_encrypt(u32le(len(inflated_regular)) + zlib.compress(inflated_regular))
+assert len(encoded_regular) >= 4096, len(encoded_regular)
+fixtures["art_regular.art"] = build_art_cfb(encoded_regular, mini=False)
+
 
 for name, data in fixtures.items():
     (outdir / name).write_bytes(data)

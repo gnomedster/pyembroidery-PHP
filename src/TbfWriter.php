@@ -184,7 +184,10 @@ final class TbfWriter
             $data = $stitch->command & EmbConstant::COMMAND_MASK;
             if ($data === EmbConstant::NEEDLE_SET) {
                 [, , $needle] = EmbFunctions::decodeEmbroideryCommand($stitch->command);
-                WriteHelper::writeInt8($f, ($needle ?? 0) + 0x30);
+                // Write the needle as decimal ASCII. Upstream wrote a
+                // single byte needle+0x30, so needles 10-15 produced
+                // ':'-?' and Tajima machines read needle 1.
+                WriteHelper::writeStringUtf8($f, (string) ($needle ?? 0));
                 WriteHelper::writeInt8($f, 0x31);
                 $index++;
             }

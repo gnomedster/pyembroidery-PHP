@@ -52,11 +52,37 @@ class EmbThread
      * @param list<EmbThread> $threadlist
      * @return list<?int>
      */
+    /**
+     * Unique threads (by full equality) in first-seen order.
+     *
+     * @param array<EmbThread> $threadlist
+     * @return list<EmbThread>
+     */
+    public static function uniqueThreadlist(array $threadlist): array
+    {
+        $unique = [];
+        foreach ($threadlist as $thread) {
+            $seen = false;
+            foreach ($unique as $existing) {
+                if ($existing->equals($thread)) {
+                    $seen = true;
+                    break;
+                }
+            }
+            if (!$seen) {
+                $unique[] = $thread;
+            }
+        }
+        return $unique;
+    }
+
     public static function buildUniquePalette(array $threadPalette, array $threadlist): array
     {
         $chart = array_fill(0, count($threadPalette), null);
-        // Unique threads in CPython set() iteration order, as upstream.
-        $unique = PythonSet::uniqueThreadsInSetOrder($threadlist);
+        // Unique threads in first-seen order. (Upstream iterates a
+        // Python set(), whose hash-table order arbitrarily reorders
+        // threads and thus chart assignment; first-seen is stable.)
+        $unique = self::uniqueThreadlist($threadlist);
         foreach ($unique as $thread) {
             $index = $thread->findNearestColorIndex($threadPalette);
             if ($index === null) {
