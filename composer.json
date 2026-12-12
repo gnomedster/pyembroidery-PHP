@@ -1,8 +1,31 @@
 {
-    "name": "embroidepy/pyembroidery-php",
-    "description": "Native PHP 8.5+ port of pyembroidery - reading and writing embroidery formats",
+    "name": "gnomedster/pyembroidery-php",
+    "description": "Read and write DST, PES, JEF, VP3 and other embroidery files in PHP",
     "type": "library",
     "license": "MIT",
+    "keywords": [
+        "embroidery",
+        "machine-embroidery",
+        "dst",
+        "pes",
+        "jef",
+        "vp3",
+        "exp",
+        "pec",
+        "pyembroidery"
+    ],
+    "homepage": "https://github.com/gnomedster/pyembroidery-PHP",
+    "authors": [
+        {
+            "name": "Ayush",
+            "homepage": "https://www.oowia.com",
+            "role": "Lead Developer"
+        }
+    ],
+    "support": {
+        "issues": "https://github.com/gnomedster/pyembroidery-PHP/issues",
+        "source": "https://github.com/gnomedster/pyembroidery-PHP"
+    },
     "require": {
         "php": ">=8.5"
     },
