@@ -2,8 +2,6 @@
 
 This is a native PHP library for reading and writing machine embroidery files. It is a complete port of [pyembroidery](https://github.com/EmbroidePy/pyembroidery) from Python. It supports formats including DST, PES, EXP, JEF and VP3, and each format has a matching reader or writer where upstream provides one.
 
-I am the lead developer at [Oowia Print On Demand](https://www.oowia.com). I have used open source software for many years and contributed very little back. AI tools now save me enough time on routine work that I have started spending weekends porting useful projects to PHP. This library is one of those projects.
-
 The port follows upstream commit `c16d1b4`, which is pyembroidery 1.5.1. I kept the upstream structure where it made sense. I also changed places where the Python code had bugs or unfinished features. Those changes are listed under [Differences from upstream](#differences-from-upstream).
 
 ## Requirements
@@ -155,7 +153,7 @@ The rest of the ART format is also unresolved. The Contents stream can be recove
 PHP cannot overload `+=` for objects. Use `add()` when a pattern should change in place. Use `plus()` when a merged copy is needed.
 
 ## Author
-I am the lead developer at [Oowia Print On Demand](https://www.oowia.com). My work there involves print on demand and custom embroidery tooling, which is how this port started. I plan to keep porting useful libraries to PHP as time allows.
+I am the lead developer at [Oowia Print On Demand](https://www.oowia.com). I have used open source software for many years and contributed very little back. AI tools now save me enough time on routine work that I have started spending weekends porting useful projects to PHP. This library is one of those projects.
 
 Bug reports are welcome. A small sample file that reproduces a problem is especially useful, since several embroidery formats are still understood mainly through samples.
 
