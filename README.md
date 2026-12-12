@@ -1,31 +1,22 @@
 # pyembroidery-php
 
-A native **PHP 8.5+** port of [pyembroidery](https://github.com/EmbroidePy/pyembroidery)
-(MIT), the library for reading and writing embroidery files. This port was
-produced file-by-file from upstream `main` at commit `c16d1b4` (pyembroidery
-1.5.1), then improved: known upstream bugs are fixed rather than replicated,
-and missing/stub functionality is implemented (see
-[Fixes and extensions over upstream](#fixes-and-extensions-over-upstream)).
+This is a native PHP library for reading and writing machine embroidery files. It is a complete port of [pyembroidery](https://github.com/EmbroidePy/pyembroidery) from Python. It supports formats including DST, PES, EXP, JEF and VP3, and each format has a matching reader or writer where upstream provides one.
 
-- Standalone `EmbPattern` model: absolute `[x, y, command]` stitches in
-  1/10 mm units (+y down), a threadlist, and a metadata extras dict.
-- Readers and writers for **51 registered formats** (48 readers, 20 writers),
-  including the mandated PES, DST, EXP, JEF and VP3, plus U01, PEC, XXX, TBF,
-  PMV, HUS, ART (read), G-code, CSV, JSON, SVG, PNG, TXT and the
-  COL/EDR/INF colour formats.
-- The full middle-level encoder (thread-change sequencing, tie-on/tie-off,
-  long-stitch and sequin contingencies, inline matrix commands).
-- No runtime dependencies beyond PHP itself (no Composer packages required
-  by the library code). `ext-zlib` is needed only for PNG writing;
-  `ext-mbstring` is used for UTF-16 string handling (VP3/PES).
+I am the lead developer at [Oowia Print On Demand](https://www.oowia.com). I have used open source software for many years and contributed very little back. AI tools now save me enough time on routine work that I have started spending weekends porting useful projects to PHP. This library is one of those projects.
+
+The port follows upstream commit `c16d1b4`, which is pyembroidery 1.5.1. I kept the upstream structure where it made sense. I also changed places where the Python code had bugs or unfinished features. Those changes are listed under [Differences from upstream](#differences-from-upstream).
 
 ## Requirements
 
-- PHP **>= 8.5** (developed and tested on PHP 8.5.13)
+- PHP 8.5 or later. Development and testing used PHP 8.5.13.
+- `ext-zlib` for PNG writing and ART decompression.
+- `ext-mbstring` for UTF-16 handling in VP3 and PES files.
+
+The library itself has no Composer dependencies.
 
 ## Installation
 
-As a path dependency / vendored copy in your project:
+Add the repository as a path dependency:
 
 ```json
 {
@@ -34,213 +25,140 @@ As a path dependency / vendored copy in your project:
 }
 ```
 
-or simply clone this repository and point Composer's PSR-4 autoloader at
-`src/` (`PyEmbroidery\` → `src/`).
+You can also clone the repository and point a PSR-4 autoloader at `src/`. The namespace is `PyEmbroidery\`.
 
-## Quick start
+## Getting started
 
 ```php
 <?php
 use PyEmbroidery\EmbPattern;
 use PyEmbroidery\PyEmbroidery;
 
-// Compose a pattern
 $pattern = new EmbPattern();
 $pattern->addBlock([[0, 0], [0, 100], [100, 100], [100, 0], [0, 0]], "red");
 $pattern->addBlock([[200, 200], [200, 300], [300, 300]], "#0000ff");
 
-// Write (extension selects the writer; the encoder normalizes per-format)
 PyEmbroidery::writeDst($pattern, "square.dst");
 $pattern->write("square.pes", ["version" => "6"]);
 
-// Read back
 $loaded = PyEmbroidery::readDst("square.dst");
 echo $loaded->countStitches(), " stitches\n";
+
 foreach ($loaded->threadlist as $thread) {
     echo $thread->hexColor(), "\n";
 }
 
-// Convert between formats
 PyEmbroidery::convert("square.dst", "square.jef");
 ```
 
-Streams are accepted anywhere a filename is: pass an open PHP stream
-resource (e.g. `fopen('php://temp', 'r+b')`) instead of a path.
+A filename or an open stream can be passed to the read and write methods. Streams are useful when a generated file needs to stay in memory.
 
-## Python → PHP API mapping
+## API differences from Python
 
-The port mirrors upstream names in camelCase. Key differences forced by PHP:
+Most method names follow upstream, converted from snake_case to camelCase.
 
 | Python | PHP |
 |---|---|
-| `pyembroidery.read_dst(f)` / `write_dst(p, f)` | `PyEmbroidery::readDst($f)` / `PyEmbroidery::writeDst($p, $f)` (all formats; also `EmbPattern::readDst(...)` etc.) |
-| `pyembroidery.read(file)` / `write(p, file)` / `convert(a, b)` | `PyEmbroidery::read/write/convert` (extension dispatch) |
-| `pattern += "red"`, `pattern += other`, `pattern += (0,0), ...` | `$pattern->add("red")`, `$pattern->add($other)`, `$pattern->add([[0,0], ...])` — PHP cannot overload `+=` on objects, so `add()` (in-place, like `__iadd__`) and `plus()` (copy + merge, like `__add__`) are provided |
-| `pattern[0]`, `pattern['name'] = 'x'` | Same — `ArrayAccess` (stitch / metadata) |
-| `len(pattern)`, iteration | `Countable`, `IteratorAggregate` |
-| stitches are `[x, y, cmd]` lists | `EmbStitch` objects with public `$x/$y/$command` plus `ArrayAccess` (`$stitch[2]`), so generator mutations like upstream (`$stitch[2] = NO_COMMAND`) still work |
-| settings `dict` | `array<string, mixed>` settings with identical keys/defaults |
-| generators (`get_as_stitchblock()` …) | PHP generators (`getAsStitchblock()` …) |
-| `EmbThread("red")`, `.set({...})`, named colours | Same — `new EmbThread("red")`, `->set([...])`, X11/CSS names generated from upstream tables |
-| `pattern.add_block(points, "red")` | `$pattern->addBlock($points, "red")` (list of `[x, y, cmd?]`, flat numeric lists and `EmbStitch` objects supported; Python `complex` points have no PHP equivalent and are dropped) |
+| `pyembroidery.read_dst(f)` and `write_dst(p, f)` | `PyEmbroidery::readDst($f)` and `PyEmbroidery::writeDst($p, $f)` |
+| `pyembroidery.read(file)`, `write(p, file)` and `convert(a, b)` | `PyEmbroidery::read()`, `write()` and `convert()` |
+| `pattern += "red"` | `$pattern->add("red")` |
+| `pattern += other_pattern` | `$pattern->add($other)` to change the pattern in place, or `$pattern->plus($other)` for a merged copy |
+| `pattern[0]` and `pattern["name"] = "x"` | Array access works the same way in PHP |
+| `len(pattern)` and iteration | `Countable` and `IteratorAggregate` |
+| Stitches stored as `[x, y, cmd]` lists | `EmbStitch` objects with public `$x`, `$y` and `$command` properties. Array access is also supported. |
+| Settings passed as a dict | Settings passed as an associative array |
+| Generators | PHP generators |
+| `EmbThread("red")` and `thread.set({...})` | `new EmbThread("red")` and `$thread->set([...])` |
+| `pattern.add_block(points, "red")` | `$pattern->addBlock($points, "red")` |
 
-Settings worth knowing: `max_stitch`, `max_jump`, `full_jump`, `round`,
-`needle_count`, `thread_change_command`, `long_stitch_contingency`,
-`sequin_contingency`, `tie_on`, `tie_off`, `explicit_trim`, `writes_speeds`,
-`translate`, `scale`, `rotate`, `version`, `encode` — plus writer-specific
-keys (`trim_at`, `trims`, `trim_distance`, `clipping`, `date`, `background`,
-`linewidth`, `guides`, `fancy`, `mimic`, `pes version` \[deprecated]).
+Points can be supplied as `[x, y]` arrays, `[x, y, command]` arrays, or `EmbStitch` objects. Python complex numbers have no equivalent in PHP and are not supported.
 
-## Formats
+Common encoder settings include `max_stitch`, `max_jump`, `full_jump`, `round`, `needle_count`, `thread_change_command`, `long_stitch_contingency`, `sequin_contingency`, `tie_on`, `tie_off`, `explicit_trim`, `writes_speeds`, `translate`, `scale`, `rotate`, `version` and `encode`. Writers also accept format-specific settings such as `date`, `trim_at`, `trim_distance`, `background` and `linewidth`.
 
-Registry: `EmbPattern::supportedFormats()` (51 entries with descriptions,
-extensions, versions and options, mirroring upstream, plus `art`).
+## Supported formats
 
-- **Write:** pes (v1/v6/1t/6t), dst (default/extended), exp, jef, vp3, u01,
-  pec, xxx, tbf, pmv, hus, col, edr, inf, csv (default/delta/full), json, txt,
-  gcode, svg, png
-- **Read:** all of the above that have readers upstream (47), plus the
-  long-tail machine formats 10o, 100, bro, dat (Barudan + Sunstar), dsb,
-  dsz, emd, exy, fxy, gt, hus (via `EmbCompress`), inb, jpx, ksm, max, mit,
-  new, pcd, pcm, pcq, pcs, phb, phc, sew, shv, spx, stc, stx, tap, zhs, zxy,
-  and art (Bernina, CFB container reader - see Fixes).
+`EmbPattern::supportedFormats()` returns the full registry. It contains 51 formats.
 
-## Verification
+Writers are provided for PES, DST, EXP, JEF, VP3, U01, PEC, XXX, TBF, PMV, HUS, COL, EDR, INF, CSV, JSON, TXT, G-code, SVG and PNG.
 
-This port is tested against the Python implementation, not just against
-itself:
+Readers cover those formats where upstream has a reader. The PHP port also reads the long-tail machine formats 10o, 100, bro, dat, dsb, dsz, emd, exy, fxy, gt, inb, jpx, ksm, max, mit, new, pcd, pcm, pcq, pcs, phb, phc, sew, shv, spx, stc, stx, tap, zhs and zxy. Bernina ART files can also be read. ART support is explained below.
+
+## Testing
+
+The PHP test suite covers the core pattern model, the encoder, and round trips for the writable formats.
 
 ```bash
-php tests/run.php    # 390 assertions: core, encoder, every writable format round-trip, upstream-bug regression tests
+php tests/run.php
 ```
 
-Oracle tooling in `tools/` (requires a Python checkout of upstream):
+The current run has 390 assertions. I also compared PHP output with the Python library. The encoder produced the same normalised patterns for the test cases. The synthetic fixtures for read-only formats produced the same stitches and threads.
+
+Most files written by PHP and Python matched byte for byte. The differences involve deterministic thread order, filler threads and HUS compression. Each case is described below.
+
+Scripts for the Python comparisons are in `tools/`. They need a local checkout of upstream pyembroidery.
 
 ```bash
-# 1. Normalized-pattern equality (encoder): 9 patterns x 6 settings
 python3 tools/oracle_dump.py <upstream> /tmp/py.json
 php tools/oracle_dump.php /tmp/php.json
 python3 tools/oracle_compare.py /tmp/py.json /tmp/php.json
 
-# 2. Byte equality for every writable format (fixed JEF date, full threads)
 python3 tools/oracle_binary.py <upstream> /tmp/pybin
-php tools/oracle_binary.php /tmp/phpbin   # then diff the two directories
+php tools/oracle_binary.php /tmp/phpbin
 
-# 3. Text formats (CSV/JSON/TXT/GCODE/SVG/GenericWriter) byte equality
 python3 tools/oracle_formats.py <upstream> /tmp/pyfmt
 php tools/oracle_formats.php /tmp/phpfmt
 
-# 4. Read-only formats: synthetic fixtures (tools/make_fixtures.py builds
-#    minimal files by inverting each reader; both readers must agree)
 python3 tools/make_fixtures.py <upstream> /tmp/fixtures
 python3 tools/read_fixtures.py <upstream> /tmp/fixtures /tmp/fix_py.json
 php tools/read_fixtures.php /tmp/fixtures /tmp/fix_php.json
 python3 tools/compare_fixtures.py /tmp/fix_py.json /tmp/fix_php.json
 ```
 
-Current status: all oracle comparisons pass — normalized patterns identical,
-all 34 synthetic read-only fixtures identical, and writable-format files
-byte-identical **except** for the intentional improvements listed under
-[Fixes and extensions](#fixes-and-extensions-over-upstream) (PEC/PES palette
-bytes can differ by a chart-entry swap; `EmbCompress::compress()` output
-differs from upstream's stub bytes while remaining readable by upstream's
-own `expand()`; filler-thread colour/description). For very large PNGs the
-DEFLATE stream can differ between zlib builds (Python's zlib vs PHP's)
-while the decoded pixels are identical.
+Several data tables were generated from upstream. Named colours and the thread charts for JEF, PEC, SEW, SHV and HUS are produced by `tools/generate_data.py`. Run that script after changing the pinned upstream commit. The generated files should not be edited by hand.
 
-Data tables (named colours, thread charts for JEF/PEC/SEW/SHV/HUS, PEC blank
-graphic, PNG glyphs) are generated from upstream by `tools/generate_data.py`
-— regenerate after bumping the pinned upstream commit rather than editing
-the generated files by hand.
+## Differences from upstream
 
-## Fixes and extensions over upstream
+This section lists the respects in which the PHP port differs from upstream pyembroidery.
 
-Upstream bugs are **fixed**, not replicated. Regression tests live in
-`tests/test_fixes.php`.
+- DatReader called a method that does not exist when it handled Barudan needle records. The PHP reader emits a needle change command.
+- `EmbCompress::compress()` was a stub upstream. It added a header to raw data, and its own decoder could not read the result. The PHP version performs real compression. Python upstream can decompress data produced by PHP.
+- HUS files were read-only upstream. The PHP library includes a HUS writer built from the reader logic. Python upstream can read files produced by the PHP writer.
+- ART reading was unfinished upstream. The PHP reader opens the OLE compound file, extracts the Contents stream, reverses the byte transform and inflates the result. The inflated bytes are stored in `extras["art_contents"]` as base64. `ArtReader::getContentsBytes()` returns the raw bytes. The reader can also extract the stitch section when that section is present.
+- GenericWriter treated metadata values as keys in one loop. That loop is fixed. The documented `stitch_first` and `stitch_last` templates are implemented.
+- EmbPattern had a scale typo that checked the x scale twice. `getPatternMergeJumps()` also kept state between calls. Both problems are fixed.
+- Several command checks compared raw command values in one place and masked values in another. The encoder, trim interpolation, PEC graphics and PMV counting now use masked commands consistently.
+- Filler threads are deterministic and black. Python upstream used random filler colours.
+- Thread palettes use the order in which threads first appear. Python used set order. PEC and PES files can therefore contain a different chart entry order.
+- JPX placeholder threads are deterministic.
+- `PecGraphics::clear()` clears the image now. Its `create()` method also calculates the row size correctly.
+- PecReader stored the design name under `Name`. The standard metadata key is `name`, so converted files lost the name. The PHP reader uses `name`.
+- Registry aliases now resolve during extension dispatch. This includes aliases such as `u00`, `u02`, `nc` and `art80`.
+- HUS and PCM chart lookups wrap around the chart size. XXX reading stops at a control value it cannot handle. TBF writes needle numbers 10 to 15 as decimal values.
+- JEF and HUS colour tables stop at the end of the file. A corrupt colour count can no longer cause a huge loop.
+- The JEF writer requires a 14-character date setting.
+- Encoder settings accept booleans and numeric values where Python accepts them.
+- Invalid hex colours return no colour. Unsupported PES versions throw an exception.
+- Pattern array append works with `$pattern[]`. Negative indexes count from the end. Sparse assignments throw an exception.
+- VP3, PES, PEC and INF writers count bytes when they write string lengths. Fixed label fields are shortened by bytes. UTF-8 names and thread descriptions survive a round trip.
+- Readers and writers no longer assume that every stream starts at position zero where a format stores absolute offsets. PES checks its PEC block position before it reads the block.
+- Empty patterns can be written as JEF files. The PEC reader handles the marker used for a design with no colours.
+- The PEC writer writes its terminator when a pattern has no END command. DST, EXP and PEC writers no longer move the tracked needle position for commands without stitch displacement.
+- The DST writer drops speed commands under normal encoding. Its header stays inside the 512-byte header block when names or extended lines are long.
+- `EmbEncoder` resets its state at the start of each transcode call. `EmbCompress` resets its bit position before each decompression. GenericWriter writes closing templates at the end of a document. Its numeric format handling follows Python rules for signs, zero padding, precision and centring.
 
-- **DatReader**: Barudan needle records called the non-existent
-  `needle_out()` (crash in Python); now emits `needleChange()`.
-- **EmbCompress::compress()**: upstream is a stub (header + raw bytes)
-  whose output does not round-trip through its own `expand()`. Now a
-  real Huffman/LZ77 encoder producing streams that upstream's Python
-  `expand()` also decodes. Corrupt-stream guards added to the decoder
-  (clear exceptions instead of warnings/garbage).
-- **HusWriter** (new): upstream issue #80 - HUS was read-only. The
-  writer is the exact inverse of `HusReader` (verified readable by
-  Python's upstream `HusReader`).
-- **ArtReader** (new, working): upstream is a commented-out stub. Now a
-  pure-PHP MS-CFB reader (`CompoundFileReader`: regular + mini streams)
-  that extracts the `Contents` stream, unswizzles (`rol1(byte^0xD2)`),
-  inflates it losslessly into `extras['art_contents']` (base64;
-  `ArtReader::getContentsBytes()`), and extracts the DST-triplet stitch
-  section when present. Registered for `art` + numbered extensions
-  (`art42`…`art90`). The ART object model itself remains undocumented
-  upstream and is not decoded.
-- **GenericWriter**: `metadata_entry` loop fixed (it treated values as
-  keys); documented `stitch_first`/`stitch_last` templates implemented.
-- **EmbPattern**: `addPattern()` sy-only scale typo fixed (`sx or sx`);
-  `getPatternMergeJumps()` resets its break flag (was first-run-only);
-  raw-vs-masked command comparisons in `getPatternInterpolateTrim()`,
-  encoder lookahead/tie-on/tie-off, PEC graphics and PMV counting fixed.
-- **Determinism**: filler threads are black `Filler` instead of random;
-  `getUniqueThreadlist()`/`buildUniquePalette()` use documented
-  first-seen order instead of CPython `set()` hash order (PEC/PES chart
-  bytes may therefore differ from upstream by a swapped chart entry);
-  JPX placeholder threads are deterministic.
-- **PecGraphics**: `clear()` actually clears (by reference);
-  `create()` ceils the byte stride.
-- **PecReader**: design name stored under canonical `name` (was `Name`,
-  silently lost on conversion).
-- **Extension dispatch**: aliases declared in the registry now resolve
-  (`u00`/`u02`, `e00`…, `nc`, `art80`, …) on both read and write;
-  upstream matched only the primary extension.
-- **Robustness**: HUS/PCM chart indexes wrap modulo the chart instead
-  of crashing; XXX reader stops on uncaught controls instead of
-  desyncing; TBF CT0 writes double-digit needles as decimal (10-15 no
-  longer collapse to needle 1).
+## Known limits
 
-A second audit pass (independent bug hunt with reproduced probes) added:
+The readers for PCD, PCM, PCQ and PCS came from upstream. Upstream notes that the record layout was never checked against files produced by Wilcom software. I found no sample files or clear specification that would let me verify those readers. Treat those four formats as unverified.
 
-- **Corrupt-count safety**: JEF/HUS readers stop at EOF in the colour
-  table instead of looping on a crafted count (was: minutes of CPU and
-  gigabytes of RAM for a 150-byte file); JEF `date` setting validated
-  to exactly 14 chars so the writer cannot produce unreadable files.
-- **Settings coercion**: encoder settings accept booleans/numerics as
-  Python does (`tie_on: true` no longer raises `TypeError`); invalid
-  hex colours and unsupported PES versions fail cleanly (no warnings,
-  no silent 0-byte files).
-- **ArrayAccess**: `$pattern[] = …` appends, negative indexes address
-  from the end, sparse assignment throws (was: PHP 8.5 deprecation +
-  silent overwrite).
-- **Non-ASCII text**: VP3/PES/PEC/INF length prefixes are byte counts
-  and fixed label fields truncate by bytes — multibyte names and thread
-  descriptions no longer corrupt files (ASCII output unchanged).
-- **Embedded streams**: readers/writers honour non-zero stream offsets
-  (DST 512-byte header block, JEF/HUS/PES and other absolute-seek
-  readers are base-relative; PES disambiguates its PEC-block pointer
-  by peeking for `LA:`).
-- **Empty patterns**: JEF writer no longer crashes stitch-less
-  patterns; PEC reader handles the `0xFF` no-colours sentinel (was:
-  256 phantom threads).
-- **Direct-writer safety**: PEC emits its `FF 00` terminator when END
-  is missing; DST/EXP/PEC no longer advance the tracked needle
-  position for displacement-less TRIM/colour-change records; DST
-  drops SLOW/FAST instead of emitting phantom zero stitches and caps
-  its header (long names/extended lines) inside 512 bytes.
-- **Reuse safety**: `EmbEncoder` and `EmbCompress` reset run state per
-  call; GenericWriter always flushes block/colour/document end
-  templates; its `format_map` now handles Python zero-pad/sign/
-  precision/centring spec semantics.
+The rest of the ART format is also unresolved. The Contents stream can be recovered, and the stitch section can be read when present. The internal object model remains undocumented in the sources I could find.
 
-Known remaining limitation: the PC-family readers (PCD/PCM/PCQ/PCS) are
-inherited from upstream's own unverified copies (the upstream maintainer
-notes the size/record layout was never validated against Wilcom-produced
-files, and no sample or legible spec is available to us), so they are
-best-effort. Everything else is fixture- or oracle-verified.
+PHP cannot overload `+=` for objects. Use `add()` when a pattern should change in place. Use `plus()` when a merged copy is needed.
 
-One API deviation remains language-forced: `pattern += x` becomes
-`$pattern->add($x)` / `$pattern->plus($other)` (see table above).
+## Author
+I am the lead developer at [Oowia Print On Demand](https://www.oowia.com). My work there involves print on demand and custom embroidery tooling, which is how this port started. I plan to keep porting useful libraries to PHP as time allows.
 
-## License
+Bug reports are welcome. A small sample file that reproduces a problem is especially useful, since several embroidery formats are still understood mainly through samples.
 
-MIT — see `LICENSE` and `NOTICE.md`.
+## Licence
+
+MIT. Upstream credits are listed in `NOTICE.md`.
