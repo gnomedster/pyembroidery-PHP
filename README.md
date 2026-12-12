@@ -14,13 +14,10 @@ The library itself has no Composer dependencies.
 
 ## Installation
 
-Add the repository as a path dependency:
+Install from Packagist:
 
-```json
-{
-    "repositories": [{"type": "path", "url": "../pyembroidery-PHP"}],
-    "require": {"embroidepy/pyembroidery-php": "*"}
-}
+```bash
+composer require gnomedster/pyembroidery-php
 ```
 
 You can also clone the repository and point a PSR-4 autoloader at `src/`. The namespace is `PyEmbroidery\`.
